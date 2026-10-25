@@ -8,6 +8,7 @@ import createLLMRouter, {
   MAX_MESSAGES,
   parseMessages,
 } from './LLMRouter';
+import { buildSystemPrompt } from './PromptBuilder';
 
 type SSEEvent = { event: string; data: unknown };
 
@@ -161,7 +162,7 @@ describe('LLM router', () => {
     await post(port, { messages: [{ role: 'user', content: 'hi' }] });
 
     expect(calls).toHaveLength(1);
-    expect(calls[0].system.length).toBeGreaterThan(0);
+    expect(calls[0].system).toBe(buildSystemPrompt());
     expect(calls[0].messages).toEqual([{ role: 'user', content: 'hi' }]);
   });
 
