@@ -1,0 +1,54 @@
+{
+  "notes": [
+    "Maps the interactable areas of one tilemap to human-readable zones, and says which zones",
+    "each NPC serves. The tilemap itself has no room concept, so this file is the only place",
+    "that knows a town has a 'Foyer' and a 'Basement'. Never edit the tilemap to add zones.",
+    "",
+    "Two team decisions are deliberately data here, so flipping them needs no code change:",
+    "1. Catch-up scope. 'town-guide' currently serves every zone, so catch-up covers the whole",
+    "   town. To restrict the guide to its own room, set servesZones to [\"Foyer\"].",
+    "2. 'Tic Tac Toe 2'. This object has type ConversationArea in indoors.json, which is a map",
+    "   bug: it is meant to be a game area. It is zoned with the rest of the basement so that",
+    "   validation stays honest about what the map contains. If the team decides the guide",
+    "   should never mention it, add \"Tic Tac Toe 2\" to excludedAreas below; if the team",
+    "   decides to fix the map instead, move it to the GameArea type and leave this file alone.",
+    "",
+    "mapFile is matched against the path a town was created from, by suffix. Any other map",
+    "(the synthetic maps in tests, testData/indoors.json) falls back to a single zone."
+  ],
+  "mapFile": "frontend/public/assets/tilemaps/indoors.json",
+  "zones": [
+    {
+      "name": "Foyer",
+      "areas": [
+        "Foyer Table 1",
+        "Foyer Table 2",
+        "Foyer Table 3",
+        "Foyer Table 4",
+        "Foyer Table 5",
+        "Foyer Table 6",
+        "Foyer Table 7"
+      ]
+    },
+    {
+      "name": "Basement",
+      "areas": [
+        "Basement Dining Table 1",
+        "Basement TV",
+        "Connect Four 1",
+        "Connect Four 2",
+        "Fish tank",
+        "Tic Tac Toe 1",
+        "Tic Tac Toe 2"
+      ]
+    }
+  ],
+  "npcs": [
+    {
+      "id": "town-guide",
+      "spawnZone": "Foyer",
+      "servesZones": ["Foyer", "Basement"]
+    }
+  ],
+  "excludedAreas": []
+}
