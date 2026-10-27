@@ -3,14 +3,13 @@ import * as http from 'http';
 import CORS from 'cors';
 import { AddressInfo } from 'net';
 import swaggerUi from 'swagger-ui-express';
-import { ValidateError } from 'tsoa';
 import fs from 'fs/promises';
 import { Server as SocketServer } from 'socket.io';
 import { RegisterRoutes } from '../generated/routes';
+import errorHandler from './lib/errorHandler';
 import TownsStore from './lib/TownsStore';
 import { ClientToServerEvents, ServerToClientEvents } from './types/CoveyTownSocket';
 import { TownsController } from './town/TownsController';
-import { logError } from './Utils';
 import createLLMRouter from './llm/LLMRouter';
 
 // Create the server instances
@@ -46,29 +45,7 @@ app.use('/llm', createLLMRouter());
 RegisterRoutes(app);
 
 // Add a middleware for Express to handle errors
-app.use(
-  (
-    err: unknown,
-    _req: Express.Request,
-    res: Express.Response,
-    next: Express.NextFunction,
-  ): Express.Response | void => {
-    if (err instanceof ValidateError) {
-      return res.status(422).json({
-        message: 'Validation Failed',
-        details: err?.fields,
-      });
-    }
-    if (err instanceof Error) {
-      logError(err);
-      return res.status(500).json({
-        message: 'Internal Server Error',
-      });
-    }
-
-    return next();
-  },
-);
+app.use(errorHandler);
 
 // Start the configured server, defaulting to port 8081 if $PORT is not set
 server.listen(process.env.PORT || 8081, () => {

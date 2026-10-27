@@ -2,7 +2,7 @@ import { ITiledMap } from '@jonbell/tiled-map-type-guard';
 import * as fs from 'fs/promises';
 import { customAlphabet } from 'nanoid';
 import Town from '../town/Town';
-import { TownEmitterFactory } from '../types/CoveyTownSocket';
+import { NpcConfigInput, TownEmitterFactory } from '../types/CoveyTownSocket';
 
 function passwordMatches(provided: string, expected: string): boolean {
   if (provided === expected) {
@@ -78,18 +78,29 @@ export default class TownsStore {
    * Creates a new town, registering it in the Town Store, and returning that new town
    * @param friendlyName
    * @param isPubliclyListed
+   * @param mapFile
+   * @param npcConfig optional AI Town Guide configuration; omitted fields use the defaults.
+   *                  No password is required: the town update password is generated inside the
+   *                  Town constructor, so whoever creates the town is its owner.
    * @returns the new town controller
    */
   async createTown(
     friendlyName: string,
     isPubliclyListed: boolean,
     mapFile = '../frontend/public/assets/tilemaps/indoors.json',
+    npcConfig?: NpcConfigInput,
   ): Promise<Town> {
     if (friendlyName.length === 0) {
       throw new Error('FriendlyName must be specified');
     }
     const townID = process.env.DEMO_TOWN_ID === friendlyName ? friendlyName : friendlyNanoID();
-    const newTown = new Town(friendlyName, isPubliclyListed, townID, this._emitterFactory(townID));
+    const newTown = new Town(
+      friendlyName,
+      isPubliclyListed,
+      townID,
+      this._emitterFactory(townID),
+      npcConfig,
+    );
     const data = JSON.parse(await fs.readFile(mapFile, 'utf-8'));
     const map = ITiledMap.parse(data);
     newTown.initializeFromMap(map);
@@ -122,6 +133,29 @@ export default class TownsStore {
       if (makePublic !== undefined) {
         existingTown.isPubliclyListed = makePublic;
       }
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * Updates the AI Town Guide configuration of an existing town. Validates that the provided
+   * password is valid, accepting the master password like every other owner-only route.
+   *
+   * Requested changes are merged over the town's current configuration, not over the defaults.
+   * @param townID
+   * @param townUpdatePassword
+   * @param npcConfig the requested changes; absent fields keep their current value
+   * @returns true upon success, or false if there is no such town or the password is wrong
+   */
+  updateTownNpcConfig(
+    townID: string,
+    townUpdatePassword: string,
+    npcConfig: NpcConfigInput,
+  ): boolean {
+    const existingTown = this.getTownByID(townID);
+    if (existingTown && passwordMatches(townUpdatePassword, existingTown.townUpdatePassword)) {
+      existingTown.updateNpcConfig(npcConfig);
       return true;
     }
     return false;

@@ -22,6 +22,7 @@ import {
   ChatMessage,
   ConversationArea,
   CoveyTownSocket,
+  NpcConfigInput,
   TownSettingsUpdate,
   ViewingArea,
 } from '../types/CoveyTownSocket';
@@ -60,6 +61,7 @@ export class TownsController extends Controller {
       request.friendlyName,
       request.isPubliclyListed,
       request.mapFile,
+      request.npcConfig,
     );
     return {
       townID,
@@ -87,6 +89,30 @@ export class TownsController extends Controller {
       requestBody.friendlyName,
       requestBody.isPubliclyListed,
     );
+    if (!success) {
+      throw new InvalidParametersError('Invalid password or update values specified');
+    }
+  }
+
+  /**
+   * Updates the AI Town Guide configuration of an existing town. Owner-only.
+   *
+   * Changes are merged over the town's current configuration, so a request may send only the
+   * fields it wants to change. This is deliberately separate from PATCH /towns/{townID}:
+   * those settings are broadcast to every client, whereas `domainContext` is owner-only.
+   *
+   * @param townID town whose guide should be updated
+   * @param townUpdatePassword town update password, must match the password returned by createTown
+   * @param requestBody the requested changes; absent fields keep their current value
+   */
+  @Patch('{townID}/npc')
+  @Response<InvalidParametersError>(400, 'Invalid password or update values specified')
+  public async updateTownNpcConfig(
+    @Path() townID: string,
+    @Header('X-CoveyTown-Password') townUpdatePassword: string,
+    @Body() requestBody: NpcConfigInput,
+  ): Promise<void> {
+    const success = this._townsStore.updateTownNpcConfig(townID, townUpdatePassword, requestBody);
     if (!success) {
       throw new InvalidParametersError('Invalid password or update values specified');
     }

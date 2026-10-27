@@ -42,8 +42,8 @@ User Story 1: the town owner sets up an "AI Town Guide" when creating a town.
 - **Creating:** the NPC config goes in the `POST /towns` body (`TownCreateParams.npcConfig`)
   **with no password**. The update password is only generated inside the `Town`
   constructor, so the person creating the town is its owner by definition.
-- **Editing (future, not part of this task):** `PATCH /towns/{townID}/npc`, protected by
-  `X-CoveyTown-Password` and the same `passwordMatches` check.
+- **Editing:** `PATCH /towns/{townID}/npc`, protected by `X-CoveyTown-Password` and the same
+  `passwordMatches` check. Implemented in Task 2.5, see below.
 - **Not in `TownSettingsUpdate`:** the `Town` setters for `friendlyName` and
   `isPubliclyListed` broadcast each change to every client through `townSettingsUpdated`, so
   anything added there would reach every player.
@@ -95,17 +95,8 @@ in `frontend` for the form's initial values).
 
 `townService/src/api/Model.ts` adds `npcConfig?: NpcConfigInput` to `TownCreateParams`. The
 generated routes validate it, so a bad enum value or a string that breaks a length limit
-makes tsoa throw `ValidateError`, and `Server.ts` turns that into a **422**.
-`TownsController.createTown` does not store `npcConfig` yet; that is a later task.
-
-### Gotcha: `InvalidParametersError` returns 500, not 400
-
-`TownsController` documents `@Response<InvalidParametersError>(400, ...)`, but
-`InvalidParametersError` is a plain `Error` subclass. The error middleware in `Server.ts`
-handles only two cases: `ValidateError`, which returns 422, and any other `Error`, which
-returns **500** "Internal Server Error". As a result, a wrong password or a bad update value
-returns 500 even though the swagger spec says 400. This is not fixed here; it belongs to
-**Task 2.4**.
+makes tsoa throw `ValidateError`, and the error middleware turns that into a **422**.
+Storing `npcConfig` is Task 2.5, below.
 
 ## Task 1.5: Activity and occupant tracking, recommendation schemas
 
@@ -344,3 +335,67 @@ Each player can make **1 catch-up request every 30 s**. A request inside that wi
    most of the town.
 2. **"Tic Tac Toe 2" map bug:** should the map object be fixed (changed to `GameArea`) or
    excluded? As a `ConversationArea` it can show up in the catch-up list. See Task 1.5.
+
+## Task 2.5: Storing and editing the NPC config
+
+### Where the config lives
+
+- `townService/src/town/NpcConfig.ts` holds `defaultNpcConfig` (the single server-side source
+  of the default guide) and `resolveNpcConfig(input?, base?)`, a pure function that merges a
+  request over a base config and returns a new object.
+- A field that is **absent or explicitly `undefined`** keeps the base value. tsoa does not
+  strip `undefined` properties, so a plain spread would let `{ name: undefined }` erase a name.
+- `Town` resolves its config in the constructor (`resolveNpcConfig(npcConfig)`, so the
+  defaults apply) and keeps it in `_npcConfig`. The `npcConfig` getter returns a **copy**, so
+  a caller cannot reach in and change a town's stored config.
+- Because the config hangs off the `Town`, `deleteTown` removes it with the town. There is no
+  separate cleanup step; `TownsController.test.ts` has a regression test for this.
+
+### Routes
+
+| Route | Auth | Body | Merged over |
+| --- | --- | --- | --- |
+| `POST /towns` | none (creator is the owner) | `TownCreateParams.npcConfig?` | the defaults |
+| `PATCH /towns/{townID}/npc` | `X-CoveyTown-Password` | `NpcConfigInput` | the town's **current** config |
+
+`TownsStore.updateTownNpcConfig(townID, password, npcConfig)` does the password check through
+the same `passwordMatches` helper as `updateTown`/`deleteTown`, so `MASTER_TOWN_PASSWORD`
+works here too. It returns `false` for an unknown town or a bad password, and the controller
+turns that into an `InvalidParametersError`, which is now a **400**.
+
+Note that `passwordMatches` is a module-private function in `TownsStore.ts`, not a method on
+the class: the password check stays inside the store, and the controller only sees a boolean.
+
+### Still server-side only
+
+Nothing here sends the NPC config to clients. `Town.npcConfig` exists so that later work can
+read it; putting the public `NpcModel` into the join response and broadcasting `npcUpdated`
+belongs to the NPC runtime issues (#26/#27). `domainContext` must never leave the server.
+
+### Known limitation
+
+`NpcConfigInput` is `Partial<NpcConfig>`, and `undefined` means "keep the current value", so
+there is no way to **clear** a `domainContext` once set; it can only be overwritten with new
+text. If clearing is needed, the input type would have to accept `null` for that field.
+
+### Status codes: `InvalidParametersError` now returns 400
+
+This replaces the "returns 500, not 400" gotcha recorded under Task 1.4.
+
+`TownsController` documents `@Response<InvalidParametersError>(400, ...)`, but
+`InvalidParametersError` is a plain `Error` subclass, so the error middleware used to fall
+through to its generic `Error` case and return **500**.
+
+The middleware now lives in `townService/src/lib/errorHandler.ts` (`Server.ts` just does
+`app.use(errorHandler)`) and maps, in order:
+
+| Thrown value | Status | Body |
+| --- | --- | --- |
+| tsoa `ValidateError` | 422 | `{ message: 'Validation Failed', details }` |
+| `InvalidParametersError` | 400 | `{ message }` from the error |
+| any other `Error` | 500 | `{ message: 'Internal Server Error' }`, logged server-side |
+| anything else | — | passed to `next` |
+
+Order matters: all three are `Error` subclasses, so the most specific case has to come first.
+The middleware was moved out of `Server.ts` because importing that module starts a listening
+server, which makes it untestable; `errorHandler.test.ts` covers each row above.
