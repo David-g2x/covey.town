@@ -344,3 +344,72 @@ Each player can make **1 catch-up request every 30 s**. A request inside that wi
    most of the town.
 2. **"Tic Tac Toe 2" map bug:** should the map object be fixed (changed to `GameArea`) or
    excluded? As a `ConversationArea` it can show up in the catch-up list. See Task 1.5.
+
+## Task 2.8: Per-area chat buffer (#23)
+
+User Story 3 needs the text of one conversation area over a known time window. The town-wide
+`Town._chatMessages` cannot give that: it caps the **whole town** at 200 messages, so a busy
+area pushes a quiet area's history out, and its `author` and `dateCreated` come from the
+client. `ConversationChatBuffer` (`townService/src/town/ConversationChatBuffer.ts`) holds one
+session per conversation area instead. One instance per `Town`, reachable as
+`town.conversationChatBuffer`.
+
+`Town._chatMessages` and `GET /towns/{townID}/chatMessages` are unchanged, so today's chat
+keeps working.
+
+### A session
+
+Starts when a conversation area's topic is set **and somebody is inside it**, ends when the
+last occupant leaves. It holds:
+
+| | |
+| --- | --- |
+| `topicSetAt` | epoch ms, for `ActiveConversationAreaInfo.topicSetAt` |
+| `messages` | server-stamped messages, capped at `MAX_MESSAGES_PER_AREA` (500), oldest dropped first |
+| `entryTimes` | entry time of each player currently inside |
+
+A topic set on an **empty** area starts no session. `Town._updatePlayerLocation` only admits a
+player to an area that already has occupants, so such an area can never be entered, and a
+session there could never be cleared by an exit.
+
+### What is wired, and what #25 must call
+
+| Event in `Town` | Buffer call |
+| --- | --- |
+| `addConversationArea` succeeds with occupants | `startSession`, then `recordEntry` for each occupant |
+| a player enters an area (`_updatePlayerLocation`) | `recordEntry` |
+| a player leaves an area (`_updatePlayerLocation`, `_removePlayerFromInteractable`) | `recordExit` |
+| the last occupant leaves | `clear`, then emit `conversationAreaChatCleared(areaID)` once |
+
+**Message capture is deliberately not wired.** `captureMessage(areaID, stampedMessage)` takes a
+`StampedChatMessage` — `{ author, playerID, body, timestamp }` — whose `author` and `timestamp`
+the **server** set. Task 2.10 (#25) is its only intended caller. The existing `chatMessage`
+socket payload must never be passed in: its author and time come from the client and can be
+faked. `captureMessage` throws for an area with no session, which covers an unknown area ID and
+any area that is not a conversation area.
+
+`Town`'s clock is injectable (an optional last constructor argument, defaulting to `Date.now`)
+so that these lifecycle tests are deterministic.
+
+### The window
+
+`getWindow(areaID, playerID, now)` returns `{ start, end, messages }`, or `undefined` if the
+area has no session:
+
+- `start` is `topicSetAt`;
+- `end` is the earlier of the player's entry time and `now`, never before `start`;
+- `messages` are those stamped within `[start, end]`, **both ends inclusive**: a message
+  stamped at exactly the entry time counts as missed, since it cannot be known whether the
+  player saw it.
+
+These feed `CatchUpResponse.windowStart` / `windowEnd`.
+
+A player who is in the area gets what was said before they walked in. A player outside it gets
+everything so far. A player who was already there when the topic was set gets an empty window,
+which is the "you have not missed anything" case.
+
+**Re-entry keeps the latest entry.** A player who leaves and comes back has their entry time
+replaced, so the window runs from `topicSetAt` to the *most recent* entry. That re-summarises
+what they already read before leaving. The alternative — keeping the first entry — would stop
+them from ever catching up on what they missed while away, which is the case Story 3 is about.
+The buffer does not track what a player has read.

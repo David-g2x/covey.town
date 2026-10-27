@@ -20,6 +20,7 @@ import {
 } from '../types/CoveyTownSocket';
 import { logError } from '../Utils';
 import ConversationArea from './ConversationArea';
+import ConversationChatBuffer from './ConversationChatBuffer';
 import GameAreaFactory from './games/GameAreaFactory';
 import InteractableArea from './InteractableArea';
 import ViewingArea from './ViewingArea';
@@ -95,11 +96,25 @@ export default class Town {
 
   private _chatMessages: ChatMessage[] = [];
 
+  private _conversationChatBuffer: ConversationChatBuffer;
+
+  /**
+   * Per-area text chat history, used to build catch-up summaries.
+   *
+   * Nothing writes messages into it yet: capture belongs to Task 2.10 (#25), which stamps a
+   * message's author and time on the server. Client-supplied `chatMessage` payloads are not
+   * captured, because their author and timestamp can be faked.
+   */
+  get conversationChatBuffer(): ConversationChatBuffer {
+    return this._conversationChatBuffer;
+  }
+
   constructor(
     friendlyName: string,
     isPubliclyListed: boolean,
     townID: string,
     broadcastEmitter: BroadcastOperator<ServerToClientEvents, SocketData>,
+    clock: () => number = Date.now,
   ) {
     this._townID = townID;
     this._capacity = 50;
@@ -107,6 +122,34 @@ export default class Town {
     this._isPubliclyListed = isPubliclyListed;
     this._friendlyName = friendlyName;
     this._broadcastEmitter = broadcastEmitter;
+    this._conversationChatBuffer = new ConversationChatBuffer(clock);
+  }
+
+  /**
+   * Records that a player entered an area, if it is a conversation area with a live session.
+   * Call after the area's occupants have been updated.
+   */
+  private _onInteractableEntry(area: InteractableArea, player: Player): void {
+    if (area instanceof ConversationArea) {
+      this._conversationChatBuffer.recordEntry(area.id, player.id);
+    }
+  }
+
+  /**
+   * Records that a player left an area and, when that was the area's last occupant, ends the
+   * session: the history is deleted and every client is told the area's chat was cleared.
+   *
+   * Call *after* `area.remove(player)`, so that the occupant count is up to date.
+   */
+  private _onInteractableExit(area: InteractableArea, player: Player): void {
+    if (!(area instanceof ConversationArea)) {
+      return;
+    }
+    this._conversationChatBuffer.recordExit(area.id, player.id);
+    if (area.occupants.length === 0 && this._conversationChatBuffer.hasSession(area.id)) {
+      this._conversationChatBuffer.clear(area.id);
+      this._broadcastEmitter.emit('conversationAreaChatCleared', area.id);
+    }
   }
 
   /**
@@ -249,12 +292,14 @@ export default class Town {
       if (prevInteractable) {
         // Remove from old area
         prevInteractable.remove(player);
+        this._onInteractableExit(prevInteractable, player);
       }
       const newInteractable = this._interactables.find(
         eachArea => eachArea.isActive && eachArea.contains(location),
       );
       if (newInteractable) {
         newInteractable.add(player);
+        this._onInteractableEntry(newInteractable, player);
       }
       location.interactableID = newInteractable?.id;
     } else {
@@ -278,6 +323,7 @@ export default class Town {
     );
     if (area) {
       area.remove(player);
+      this._onInteractableExit(area, player);
     }
   }
 
@@ -307,6 +353,16 @@ export default class Town {
     }
     area.topic = conversationArea.topic;
     area.addPlayersWithinBounds(this._players);
+    // Setting the topic starts a chat session. Players already standing in the area entered at
+    // the same moment, so their catch-up window is empty: they have not missed anything.
+    //
+    // Only when somebody is actually inside: a topic set on an empty area can never be joined,
+    // because _updatePlayerLocation only lets players into an area that already has occupants.
+    // Starting a session there would leave one that no exit could ever clear.
+    if (area.occupants.length > 0) {
+      this._conversationChatBuffer.startSession(area.id);
+      area.occupants.forEach(eachOccupant => this._onInteractableEntry(area, eachOccupant));
+    }
     this._broadcastEmitter.emit('interactableUpdate', area.toModel());
     return true;
   }
