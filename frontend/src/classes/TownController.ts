@@ -22,6 +22,7 @@ import {
   InteractableCommandBase,
   InteractableCommandResponse,
   InteractableID,
+  NpcModel,
   PlayerID,
   PlayerLocation,
   TownSettingsUpdate,
@@ -85,6 +86,13 @@ export type TownEvents = {
   playerMoved: (movedPlayer: PlayerController) => void;
 
   /**
+   * An event that indicates that the NPC data has changed. This event is dispatched
+   * after updating the NPC data; the new data can be found on the TownController.
+   * The parameter is undefined if the town has no initialized NPC.
+   */
+  npcUpdated: (npc: NpcModel | undefined) => void;
+
+  /**
    * An event that indicates that the set of active interactable areas has changed. This event is dispatched
    * after updating the set of interactable areas - the new set of interactable areas can be found on the TownController.
    */
@@ -146,6 +154,12 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
    * with a new one; clients should take note not to retain stale references.
    */
   private _playersInternal: PlayerController[] = [];
+
+  /**
+   * The current NPC data received from the townsService.
+   * Undefined if the town has no initialized NPC.
+   */
+  private _npcInternal?: NpcModel;
 
   /**
    * The current list of interactable areas in the town. Adding or removing interactable areas might replace the array.
@@ -229,6 +243,22 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
     this._socket = io(url, { auth: { userName, townID } });
     this._townsService = new TownsServiceClient({ BASE: url }).towns;
     this.registerSocketListeners();
+  }
+
+  /**
+   * Returns a copy of the current NPC data so callers cannot change the stored data.
+   * Returns undefined if the town has no initialized NPC.
+   */
+  public get npc(): NpcModel | undefined {
+    return _.cloneDeep(this._npcInternal);
+  }
+
+  /**
+   * Updates the local NPC data and emits an npcUpdated event to the controller's event listeners.
+   */
+  private set _npc(npc: NpcModel | undefined) {
+    this._npcInternal = _.cloneDeep(npc);
+    this.emit('npcUpdated', this.npc);
   }
 
   public get sessionToken() {
@@ -376,6 +406,13 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
      */
     this._socket.on('chatMessage', message => {
       this.emit('chatMessage', message);
+    });
+
+    /**
+     * When NPC data is received, update local state and emit an event to the controller's event listeners.
+     */
+    this._socket.on('npcUpdated', npc => {
+      this._npc = npc;
     });
 
     /**
@@ -635,6 +672,7 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
         });
         this._userID = initialData.userID;
         this._ourPlayer = this.players.find(eachPlayer => eachPlayer.id == this.userID);
+        this._npc = initialData.npc;
         this.emit('connect', initialData.providerVideoToken);
         resolve();
       });

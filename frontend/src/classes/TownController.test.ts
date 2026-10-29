@@ -11,6 +11,7 @@ import {
   ChatMessage,
   ConversationArea as ConversationAreaModel,
   CoveyTownSocket,
+  NpcModel,
   Player as PlayerModel,
   PlayerLocation,
   ServerToClientEvents,
@@ -85,6 +86,174 @@ describe('TownController', () => {
     userName = nanoid();
     townID = nanoid();
     testController = new TownController({ userName, townID, loginController: mockLoginController });
+  });
+  /** Checks how the controller stores NPC data and notifies local listeners. */
+  describe('NPC data', () => {
+    let npcData: NpcModel;
+    let initialData: TownJoinResponse;
+
+    /** Creates fresh NPC and joining data before each test. */
+    beforeEach(() => {
+      npcData = {
+        id: 'town-guide',
+        name: 'Jane Doe',
+        appearance: 'sky-explorer-female',
+        personality: 'friendly-helper',
+        location: {
+          x: 100,
+          y: 200,
+          rotation: 'front',
+          moving: false,
+        },
+        state: 'patrolling',
+      };
+
+      const userID = nanoid();
+      initialData = {
+        userID,
+        sessionToken: nanoid(),
+        providerVideoToken: nanoid(),
+        friendlyName: 'NPC testing town',
+        isPubliclyListed: true,
+        currentPlayers: [
+          {
+            id: userID,
+            userName,
+            location: {
+              x: 0,
+              y: 0,
+              rotation: 'front',
+              moving: false,
+            },
+          },
+        ],
+        interactables: [],
+        npc: npcData,
+      };
+    });
+
+    /** Checks that joining stores NPC data before notifying local listeners. */
+    it('Stores initial NPC data before emitting npcUpdated and connect', async () => {
+      const npcListener = jest.fn((npc: NpcModel | undefined) => {
+        expect(npc).toEqual(npcData);
+        expect(testController.npc).toEqual(npcData);
+      });
+      const connectListener = jest.fn(() => {
+        expect(testController.npc).toEqual(npcData);
+      });
+
+      testController.addListener('npcUpdated', npcListener);
+      testController.addListener('connect', connectListener);
+
+      await mockTownControllerConnection(testController, mockSocket, initialData);
+
+      expect(npcListener).toHaveBeenCalledTimes(1);
+      expect(connectListener).toHaveBeenCalledTimes(1);
+    });
+
+    /** Checks that the controller handles a town without an initialized NPC. */
+    it('Has no NPC before connecting or when joining without NPC data', async () => {
+      expect(testController.npc).toBeUndefined();
+
+      delete initialData.npc;
+      const listener = jest.fn();
+      testController.addListener('npcUpdated', listener);
+
+      await mockTownControllerConnection(testController, mockSocket, initialData);
+
+      expect(testController.npc).toBeUndefined();
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(listener).toHaveBeenCalledWith(undefined);
+    });
+
+    /** Checks that socket updates replace NPC data before notifying listeners. */
+    it('Stores updated NPC data and emits one local notification', async () => {
+      await mockTownControllerConnection(testController, mockSocket, initialData);
+
+      const updatedNpc: NpcModel = {
+        ...npcData,
+        appearance: 'cozy-guide-male',
+        location: {
+          x: 300,
+          y: 250,
+          rotation: 'left',
+          moving: false,
+        },
+        state: 'facing-player',
+      };
+      const listener = jest.fn((npc: NpcModel | undefined) => {
+        expect(npc).toEqual(updatedNpc);
+        expect(testController.npc).toEqual(updatedNpc);
+      });
+      testController.addListener('npcUpdated', listener);
+
+      getEventListener(mockSocket, 'npcUpdated')(updatedNpc);
+
+      expect(testController.npc).toEqual(updatedNpc);
+      expect(listener).toHaveBeenCalledTimes(1);
+    });
+
+    /** Checks that a town can receive its first NPC after joining without one. */
+    it('Stores NPC updates after joining without NPC data', async () => {
+      delete initialData.npc;
+      await mockTownControllerConnection(testController, mockSocket, initialData);
+
+      const listener = emitEventAndExpectListenerFiring(
+        'npcUpdated',
+        npcData,
+        'npcUpdated',
+        npcData,
+      );
+
+      expect(testController.npc).toEqual(npcData);
+      expect(listener).toHaveBeenCalledTimes(1);
+    });
+
+    /** Checks that changing received data cannot change the stored NPC. */
+    it('Stores copies of initial NPC data and subsequent socket updates', async () => {
+      await mockTownControllerConnection(testController, mockSocket, initialData);
+
+      npcData.location.x = 999;
+      expect(testController.npc?.location.x).toBe(100);
+
+      const updatedNpc: NpcModel = {
+        ...npcData,
+        location: { ...npcData.location, x: 300 },
+      };
+      getEventListener(mockSocket, 'npcUpdated')(updatedNpc);
+
+      updatedNpc.location.x = 888;
+      expect(testController.npc?.location.x).toBe(300);
+    });
+
+    /** Checks that callers cannot change stored NPC data through the getter. */
+    it('Returns a copy of the stored NPC data', async () => {
+      await mockTownControllerConnection(testController, mockSocket, initialData);
+
+      const snapshot = testController.npc;
+      if (!snapshot) {
+        throw new Error('Expected an initialized NPC');
+      }
+
+      snapshot.name = 'Changed';
+      snapshot.location.x = 999;
+
+      expect(testController.npc).toEqual(npcData);
+    });
+
+    /** Checks that local listeners cannot change the stored NPC data. */
+    it('Passes a copy of the stored NPC data to local listeners', () => {
+      testController.addListener('npcUpdated', npc => {
+        if (npc) {
+          npc.name = 'Changed';
+          npc.location.x = 999;
+        }
+      });
+
+      getEventListener(mockSocket, 'npcUpdated')(npcData);
+
+      expect(testController.npc).toEqual(npcData);
+    });
   });
   describe('With an unsuccesful connection', () => {
     it('Throws an error', async () => {

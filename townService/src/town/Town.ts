@@ -128,6 +128,7 @@ export default class Town {
     }
 
     this._npc = new Npc(model);
+    this._broadcastEmitter.emit('npcUpdated', this._npc.toModel());
   }
 
   /**
@@ -149,7 +150,7 @@ export default class Town {
     }
 
     this._npc.updateMovement(location, state);
-    // TODO (#27): Broadcast the updated NPC state to players in this town.
+    this._broadcastEmitter.emit('npcUpdated', this._npc.toModel());
   }
 
   /**
@@ -162,6 +163,7 @@ export default class Town {
     }
 
     this._npc.updateAppearance(appearance);
+    this._broadcastEmitter.emit('npcUpdated', this._npc.toModel());
   }
 
   /**

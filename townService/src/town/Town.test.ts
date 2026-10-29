@@ -494,6 +494,132 @@ describe('Town', () => {
       expect(town.npc?.location.x).toBe(300);
       expect(town.npc?.appearance).toBe('cozy-guide-male');
     });
+
+    /** Checks that initializing the NPC broadcasts its public starting data once. */
+    it('broadcasts its NPC data after initialization', () => {
+      town.initializeNpc(npcData);
+
+      expect(townEmitter.emit).toHaveBeenCalledTimes(1);
+      expect(townEmitter.emit).toHaveBeenCalledWith('npcUpdated', npcData);
+    });
+
+    /** Checks that movement broadcasts the updated location and activity state. */
+    it('broadcasts its NPC data after movement updates', () => {
+      town.initializeNpc(npcData);
+      mockClear(townEmitter);
+
+      const location: PlayerLocation = {
+        x: 150,
+        y: 250,
+        rotation: 'left',
+        moving: true,
+      };
+
+      town.updateNpcMovement(location, 'facing-player');
+
+      expect(townEmitter.emit).toHaveBeenCalledTimes(1);
+      expect(townEmitter.emit).toHaveBeenCalledWith('npcUpdated', {
+        ...npcData,
+        location,
+        state: 'facing-player',
+      });
+    });
+
+    /** Checks that appearance changes broadcast the complete updated NPC data. */
+    it('broadcasts its NPC data after appearance updates', () => {
+      town.initializeNpc(npcData);
+      mockClear(townEmitter);
+
+      town.updateNpcAppearance('cozy-guide-male');
+
+      expect(townEmitter.emit).toHaveBeenCalledTimes(1);
+      expect(townEmitter.emit).toHaveBeenCalledWith('npcUpdated', {
+        ...npcData,
+        appearance: 'cozy-guide-male',
+      });
+    });
+
+    /** Checks that rejected initialization does not broadcast replacement data. */
+    it('does not broadcast when duplicate initialization is rejected', () => {
+      town.initializeNpc(npcData);
+      mockClear(townEmitter);
+
+      expect(() => town.initializeNpc(npcData)).toThrow(
+        'Owner has already created NPC for the town',
+      );
+
+      expect(townEmitter.emit).not.toHaveBeenCalled();
+    });
+
+    /** Checks that updates do not broadcast when the town has no NPC. */
+    it('does not broadcast updates before NPC initialization', () => {
+      expect(() => town.updateNpcMovement(npcData.location, 'patrolling')).toThrow(
+        'Town has not initialized NPC',
+      );
+      expect(() => town.updateNpcAppearance('cozy-guide-male')).toThrow(
+        'Town has not initialized NPC',
+      );
+
+      expect(townEmitter.emit).not.toHaveBeenCalled();
+    });
+
+    /** Checks that broadcast data cannot change the NPC stored by Town. */
+    it('broadcasts a copy of its NPC data', () => {
+      town.initializeNpc(npcData);
+
+      const snapshot = getLastEmittedEvent(townEmitter, 'npcUpdated');
+      snapshot.name = 'Changed';
+      snapshot.location.x = 999;
+
+      expect(town.npc).toEqual(npcData);
+    });
+
+    /** Checks that private configuration is excluded from every NPC broadcast. */
+    it('does not broadcast private NPC configuration', () => {
+      const modelWithPrivateData = {
+        ...npcData,
+        domainContext: 'Private owner configuration',
+      };
+
+      town.initializeNpc(modelWithPrivateData);
+
+      expect(getLastEmittedEvent(townEmitter, 'npcUpdated')).toEqual(npcData);
+
+      town.updateNpcMovement(npcData.location, 'facing-player');
+
+      expect(getLastEmittedEvent(townEmitter, 'npcUpdated')).toEqual({
+        ...npcData,
+        state: 'facing-player',
+      });
+
+      town.updateNpcAppearance('cozy-guide-male');
+
+      expect(getLastEmittedEvent(townEmitter, 'npcUpdated')).toEqual({
+        ...npcData,
+        state: 'facing-player',
+        appearance: 'cozy-guide-male',
+      });
+    });
+
+    /** Checks that NPC broadcasts use only the emitter for the updated town. */
+    it('keeps NPC broadcasts separate between towns', () => {
+      const otherTownEmitter = mockDeep<TownEmitter>();
+      const otherTown = new Town(nanoid(), false, nanoid(), otherTownEmitter);
+
+      otherTown.initializeNpc(npcData);
+      mockClear(otherTownEmitter);
+
+      town.initializeNpc(npcData);
+      town.updateNpcMovement(
+        { x: 300, y: 200, rotation: 'right', moving: true },
+        'patrolling',
+      );
+      town.updateNpcAppearance('cozy-guide-male');
+
+      expect(townEmitter.emit).toHaveBeenCalledTimes(3);
+      expect(otherTownEmitter.emit).not.toHaveBeenCalled();
+      expect(otherTown.npc).toEqual(npcData);
+    });
   });
 
   it('constructor should set its properties', () => {
