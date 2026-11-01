@@ -64,12 +64,14 @@ function joinTown(townID, userName) {
 const moveTo = (player, { x, y }) =>
   player.socket.emit('playerMovement', { x, y, rotation: 'front', moving: false });
 
+// Deliberately sends a spoofed author and an old timestamp: the server must replace both
+const SPOOFED_DATE = '2000-01-01T00:00:00.000Z';
 const say = (player, body, interactableID) =>
   player.socket.emit('chatMessage', {
-    author: player.userID,
+    author: `not-${player.userName}`,
     sid: `${player.userName}-${Date.now()}-${Math.random()}`,
     body,
-    dateCreated: new Date(),
+    dateCreated: SPOOFED_DATE,
     interactableID,
   });
 
@@ -125,6 +127,13 @@ async function main() {
     check('Table 1 history has only its message', JSON.stringify(bodies(t1)) === '["hello from table 1"]', JSON.stringify(bodies(t1)));
     check('Table 2 history has only its message', JSON.stringify(bodies(t2)) === '["hello from table 2"]', JSON.stringify(bodies(t2)));
     check('Town-wide history has only the town message', JSON.stringify(bodies(town)) === '["hello whole town"]', JSON.stringify(bodies(town)));
+
+    console.log('\n[2a] Server-side sender stamping');
+    const [t1Stored] = t1;
+    const [t2Stored] = t2;
+    check('Stored author is the real sender, not the spoofed one', t1Stored?.author === 'alice' && t2Stored?.author === 'bob', JSON.stringify([t1Stored?.author, t2Stored?.author]));
+    check('Stored timestamp is the server receipt time, not the spoofed one', t1Stored && t1Stored.dateCreated !== SPOOFED_DATE && Date.now() - Date.parse(t1Stored.dateCreated) < 60000, t1Stored?.dateCreated);
+    check('Town-wide message is stamped too', town[0]?.author === 'alice' && town[0]?.dateCreated !== SPOOFED_DATE, JSON.stringify(town[0]));
 
     console.log('\n[2b] Privacy: delivery, spoofing, and history access');
     check('Alice received her Table 1 message', received.alice.includes('hello from table 1'));

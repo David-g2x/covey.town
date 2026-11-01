@@ -141,17 +141,26 @@ export default class Town {
     });
 
     // Set up a listener to route chat messages.
+    // Every message is first re-stamped by the server (author and timestamp), so nothing the client
+    // claims about who sent it or when is stored or forwarded.
     // Messages addressed to a conversation area are private to that area: they are only accepted
-    // from a current occupant, logged in the area's own buffer, and delivered only to occupants.
-    // Everything else is broadcast to the whole town and logged in the town-wide log.
-    socket.on('chatMessage', (message: ChatMessage) => {
-      const preview = JSON.stringify(String(message.body ?? '').slice(0, 40));
+    // from a sender who is physically in it, logged in the area's own buffer, and delivered only to
+    // occupants. Everything else is broadcast to the whole town and logged in the town-wide log.
+    socket.on('chatMessage', (rawMessage: ChatMessage) => {
+      const message = this._stampChatMessage(newPlayer, rawMessage);
+      if (!message) {
+        logChatDebug(
+          `town=${this._townID} from=${newPlayer.userName} -> REJECTED: malformed message`,
+        );
+        return;
+      }
+      const preview = JSON.stringify(message.body.slice(0, 40));
       const conversationArea = this._findConversationArea(message.interactableID);
       if (conversationArea) {
-        if (!conversationArea.occupants.includes(newPlayer)) {
+        if (!this._isPhysicallyIn(newPlayer, conversationArea)) {
           logChatDebug(
             `town=${this._townID} from=${newPlayer.userName} body=${preview} -> REJECTED: ` +
-              `sender is not an occupant of area "${conversationArea.id}"`,
+              `sender is not physically in area "${conversationArea.id}"`,
           );
           return;
         }
@@ -418,7 +427,7 @@ export default class Town {
   public getChatMessages(interactableID: string | undefined, requester?: Player) {
     const conversationArea = this._findConversationArea(interactableID);
     if (conversationArea) {
-      if (requester && !conversationArea.occupants.includes(requester)) {
+      if (requester && !this._isPhysicallyIn(requester, conversationArea)) {
         logChatDebug(
           `town=${this._townID} history for area "${conversationArea.id}" DENIED: ` +
             `${requester.userName} is not an occupant`,
@@ -452,6 +461,41 @@ export default class Town {
     }
     const area = this._interactables.find(eachArea => eachArea.id === interactableID);
     return area instanceof ConversationArea ? area : undefined;
+  }
+
+  /**
+   * Builds the message the server will actually store and forward, from a message received from a client.
+   *
+   * The sender's identity and the time come from the server, never the client:
+   *  - author is the sender's userName from their session
+   *  - dateCreated is the moment the server received the message
+   * Only body, sid, and interactableID are taken from the client (interactableID is validated by the
+   * caller). A new object is built so no other client-supplied properties are stored or forwarded.
+   *
+   * @param sender the player whose socket the message arrived on
+   * @param raw the message as received from the client
+   * @returns the stamped message, or undefined if the message is malformed (body is not a string)
+   */
+  private _stampChatMessage(sender: Player, raw: ChatMessage): ChatMessage | undefined {
+    if (!raw || typeof raw.body !== 'string') {
+      return undefined;
+    }
+    return {
+      author: sender.userName,
+      sid: typeof raw.sid === 'string' && raw.sid.length > 0 ? raw.sid : nanoid(),
+      body: raw.body,
+      dateCreated: new Date(),
+      interactableID: typeof raw.interactableID === 'string' ? raw.interactableID : undefined,
+    };
+  }
+
+  /**
+   * Whether a player is physically present in a conversation area right now: they must be one of the
+   * area's occupants AND their server-tracked location must point at that area. Both are maintained
+   * by the server from movement updates; requiring both guards against either drifting out of sync.
+   */
+  private _isPhysicallyIn(player: Player, area: ConversationArea): boolean {
+    return area.occupants.includes(player) && player.location.interactableID === area.id;
   }
 
   /**
