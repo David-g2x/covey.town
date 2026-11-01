@@ -18,7 +18,7 @@ import {
   SocketData,
   ViewingArea as ViewingAreaModel,
 } from '../types/CoveyTownSocket';
-import { logError } from '../Utils';
+import { logChatDebug, logError } from '../Utils';
 import ConversationArea from './ConversationArea';
 import GameAreaFactory from './games/GameAreaFactory';
 import InteractableArea from './InteractableArea';
@@ -93,6 +93,9 @@ export default class Town {
 
   private _connectedSockets: Set<CoveyTownSocket> = new Set();
 
+  /* Each connected player's own socket, used to deliver conversation-area chat privately to occupants */
+  private _socketsByPlayerID: Map<string, CoveyTownSocket> = new Map();
+
   private _chatMessages: ChatMessage[] = [];
 
   constructor(
@@ -120,6 +123,7 @@ export default class Town {
     this._players.push(newPlayer);
 
     this._connectedSockets.add(socket);
+    this._socketsByPlayerID.set(newPlayer.id, socket);
 
     // Create a video token for this user to join this town
     newPlayer.videoToken = await this._videoClient.getTokenForTown(this._townID, newPlayer.id);
@@ -133,15 +137,45 @@ export default class Town {
     socket.on('disconnect', () => {
       this._removePlayer(newPlayer);
       this._connectedSockets.delete(socket);
+      this._socketsByPlayerID.delete(newPlayer.id);
     });
 
-    // Set up a listener to forward all chat messages to all clients in the town
+    // Set up a listener to route chat messages.
+    // Messages addressed to a conversation area are private to that area: they are only accepted
+    // from a current occupant, logged in the area's own buffer, and delivered only to occupants.
+    // Everything else is broadcast to the whole town and logged in the town-wide log.
     socket.on('chatMessage', (message: ChatMessage) => {
+      const preview = JSON.stringify(String(message.body ?? '').slice(0, 40));
+      const conversationArea = this._findConversationArea(message.interactableID);
+      if (conversationArea) {
+        if (!conversationArea.occupants.includes(newPlayer)) {
+          logChatDebug(
+            `town=${this._townID} from=${newPlayer.userName} body=${preview} -> REJECTED: ` +
+              `sender is not an occupant of area "${conversationArea.id}"`,
+          );
+          return;
+        }
+        conversationArea.addChatMessage(message);
+        conversationArea.occupants.forEach(occupant =>
+          this._socketsByPlayerID.get(occupant.id)?.emit('chatMessage', message),
+        );
+        logChatDebug(
+          `town=${this._townID} from=${newPlayer.userName} body=${preview} -> area "${conversationArea.id}" buffer ` +
+            `(${conversationArea.chatMessages.length} msgs), delivered to ${conversationArea.occupants.length} occupants`,
+        );
+        return;
+      }
       this._broadcastEmitter.emit('chatMessage', message);
       this._chatMessages.push(message);
       if (this._chatMessages.length > 200) {
         this._chatMessages.shift();
       }
+      logChatDebug(
+        `town=${this._townID} from=${newPlayer.userName} body=${preview} -> town-wide log` +
+          ` (interactableID=${message.interactableID ?? 'none'}, ${
+            this._chatMessages.length
+          } msgs)`,
+      );
     });
 
     // Register an event listener for the client socket: if the client updates their
@@ -308,6 +342,11 @@ export default class Town {
     area.topic = conversationArea.topic;
     area.addPlayersWithinBounds(this._players);
     this._broadcastEmitter.emit('interactableUpdate', area.toModel());
+    const topicText = JSON.stringify(area.topic);
+    logChatDebug(
+      `town=${this._townID} area "${area.id}" session started (topic=${topicText}, ` +
+        `${area.occupants.length} occupants, buffer ${area.chatMessages.length} msgs)`,
+    );
     return true;
   }
 
@@ -367,11 +406,52 @@ export default class Town {
   }
 
   /**
-   * Retrieves all chat messages, optionally filtered by interactableID
+   * Retrieves all chat messages, optionally filtered by interactableID.
+   *
+   * If interactableID names a conversation area, returns that area's current-session buffer;
+   * otherwise filters the town-wide log. Conversation-area history is private: when a requester
+   * is given and is not an occupant of that area, an empty list is returned.
+   *
    * @param interactableID optional interactableID to filter by
+   * @param requester the player asking for the history, if the request came from a client
    */
-  public getChatMessages(interactableID: string | undefined) {
-    return this._chatMessages.filter(eachMessage => eachMessage.interactableID === interactableID);
+  public getChatMessages(interactableID: string | undefined, requester?: Player) {
+    const conversationArea = this._findConversationArea(interactableID);
+    if (conversationArea) {
+      if (requester && !conversationArea.occupants.includes(requester)) {
+        logChatDebug(
+          `town=${this._townID} history for area "${conversationArea.id}" DENIED: ` +
+            `${requester.userName} is not an occupant`,
+        );
+        return [];
+      }
+      const areaMessages = conversationArea.chatMessages;
+      logChatDebug(
+        `town=${this._townID} history for area "${conversationArea.id}": ${areaMessages.length} msgs from area buffer`,
+      );
+      return areaMessages;
+    }
+    const filtered = this._chatMessages.filter(
+      eachMessage => eachMessage.interactableID === interactableID,
+    );
+    logChatDebug(
+      `town=${this._townID} history for interactableID=${interactableID ?? 'none'}: ${
+        filtered.length
+      } msgs from town-wide log`,
+    );
+    return filtered;
+  }
+
+  /**
+   * Finds the conversation area with the given ID, if there is one
+   * @param interactableID ID to look up; undefined never matches
+   */
+  private _findConversationArea(interactableID: string | undefined): ConversationArea | undefined {
+    if (interactableID === undefined) {
+      return undefined;
+    }
+    const area = this._interactables.find(eachArea => eachArea.id === interactableID);
+    return area instanceof ConversationArea ? area : undefined;
   }
 
   /**
