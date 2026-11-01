@@ -142,7 +142,9 @@ export default class Town {
 
     // Set up a listener to route chat messages.
     // Messages addressed to a conversation area are private to that area: they are only accepted
-    // from a current occupant, logged in the area's own buffer, and delivered only to occupants.
+    // from a current occupant and delivered only to occupants. They are NOT stored here: per-area
+    // history belongs to the conversation chat buffer (Task 2.8), which only captures messages the
+    // server has stamped (Task 2.10). In particular they never go into the town-wide log.
     // Everything else is broadcast to the whole town and logged in the town-wide log.
     socket.on('chatMessage', (message: ChatMessage) => {
       const preview = JSON.stringify(String(message.body ?? '').slice(0, 40));
@@ -155,13 +157,12 @@ export default class Town {
           );
           return;
         }
-        conversationArea.addChatMessage(message);
         conversationArea.occupants.forEach(occupant =>
           this._socketsByPlayerID.get(occupant.id)?.emit('chatMessage', message),
         );
         logChatDebug(
-          `town=${this._townID} from=${newPlayer.userName} body=${preview} -> area "${conversationArea.id}" buffer ` +
-            `(${conversationArea.chatMessages.length} msgs), delivered to ${conversationArea.occupants.length} occupants`,
+          `town=${this._townID} from=${newPlayer.userName} body=${preview} -> area "${conversationArea.id}", ` +
+            `delivered to ${conversationArea.occupants.length} occupants`,
         );
         return;
       }
@@ -344,8 +345,8 @@ export default class Town {
     this._broadcastEmitter.emit('interactableUpdate', area.toModel());
     const topicText = JSON.stringify(area.topic);
     logChatDebug(
-      `town=${this._townID} area "${area.id}" session started (topic=${topicText}, ` +
-        `${area.occupants.length} occupants, buffer ${area.chatMessages.length} msgs)`,
+      `town=${this._townID} area "${area.id}" topic set (topic=${topicText}, ` +
+        `${area.occupants.length} occupants)`,
     );
     return true;
   }
@@ -408,28 +409,19 @@ export default class Town {
   /**
    * Retrieves all chat messages, optionally filtered by interactableID.
    *
-   * If interactableID names a conversation area, returns that area's current-session buffer;
-   * otherwise filters the town-wide log. Conversation-area history is private: when a requester
-   * is given and is not an occupant of that area, an empty list is returned.
+   * Conversation-area messages are never kept in the town-wide log (see the chatMessage handler), so
+   * this returns an empty list for a conversation area. Per-area history is owned by the conversation
+   * chat buffer (Task 2.8) and is populated with server-stamped messages by Task 2.10.
    *
    * @param interactableID optional interactableID to filter by
-   * @param requester the player asking for the history, if the request came from a client
    */
-  public getChatMessages(interactableID: string | undefined, requester?: Player) {
+  public getChatMessages(interactableID: string | undefined) {
     const conversationArea = this._findConversationArea(interactableID);
     if (conversationArea) {
-      if (requester && !conversationArea.occupants.includes(requester)) {
-        logChatDebug(
-          `town=${this._townID} history for area "${conversationArea.id}" DENIED: ` +
-            `${requester.userName} is not an occupant`,
-        );
-        return [];
-      }
-      const areaMessages = conversationArea.chatMessages;
       logChatDebug(
-        `town=${this._townID} history for area "${conversationArea.id}": ${areaMessages.length} msgs from area buffer`,
+        `town=${this._townID} history for area "${conversationArea.id}": none kept in the town-wide log`,
       );
-      return areaMessages;
+      return [];
     }
     const filtered = this._chatMessages.filter(
       eachMessage => eachMessage.interactableID === interactableID,

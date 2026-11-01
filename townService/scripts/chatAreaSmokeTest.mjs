@@ -1,16 +1,19 @@
 /* eslint-disable no-console */
 /**
- * Manual smoke test for per-conversation-area chat buffers, run against a live townService.
+ * Manual smoke test for conversation-area chat routing, run against a live townService.
  *
  * It plays two fake players (alice, bob) over socket.io + REST — no frontend needed:
  *   1. creates a private town on the indoors map
  *   2. starts a session in "Foyer Table 1" (alice) and "Foyer Table 2" (bob)
- *   3. sends one message to each area plus one town-wide message
- *   4. checks each area's history only contains its own message, that area messages are only
- *      delivered to occupants, that a non-occupant can't post into or read another area's chat
- *   5. walks alice out, checks conversationAreaChatCleared fires and the buffer is empty
- *   6. starts a new session at Table 1 and checks no old messages leak in
+ *   3. sends one message to each area plus one town-wide message, and checks area messages
+ *      are only delivered to that area's occupants
+ *   4. checks area messages are never kept in (or served from) the town-wide log
+ *   5. checks a non-occupant cannot post into another area
+ *   6. walks alice out and checks she stops receiving area chat
  *   7. deletes the town
+ *
+ * Per-area history and session cleanup belong to the conversation chat buffer (Task 2.8) and are
+ * not covered here.
  *
  * Usage (server must already be running, ideally with CHAT_DEBUG=true to watch the [chat] logs):
  *   cd townService && npm run smoke:chat
@@ -99,8 +102,6 @@ async function main() {
 
   const alice = await joinTown(townID, 'alice');
   const bob = await joinTown(townID, 'bob');
-  const clearedEvents = [];
-  bob.socket.on('conversationAreaChatCleared', id => clearedEvents.push(id));
   const received = { alice: [], bob: [] };
   alice.socket.on('chatMessage', m => received.alice.push(m.body));
   bob.socket.on('chatMessage', m => received.bob.push(m.body));
@@ -119,43 +120,39 @@ async function main() {
     say(alice, 'hello whole town', undefined);
     await sleep(200);
 
-    const t1 = await history(townID, alice, TABLE_1.id);
-    const t2 = await history(townID, bob, TABLE_2.id);
-    const town = await history(townID, alice, undefined);
-    check('Table 1 history has only its message', JSON.stringify(bodies(t1)) === '["hello from table 1"]', JSON.stringify(bodies(t1)));
-    check('Table 2 history has only its message', JSON.stringify(bodies(t2)) === '["hello from table 2"]', JSON.stringify(bodies(t2)));
-    check('Town-wide history has only the town message', JSON.stringify(bodies(town)) === '["hello whole town"]', JSON.stringify(bodies(town)));
-
-    console.log('\n[2b] Privacy: delivery, spoofing, and history access');
+    console.log('\n[3] Delivery is private to each area');
     check('Alice received her Table 1 message', received.alice.includes('hello from table 1'));
+    check('Bob received his Table 2 message', received.bob.includes('hello from table 2'));
     check('Bob did NOT receive the Table 1 message', !received.bob.includes('hello from table 1'), JSON.stringify(received.bob));
     check('Alice did NOT receive the Table 2 message', !received.alice.includes('hello from table 2'), JSON.stringify(received.alice));
     check('Both received the town-wide message', received.alice.includes('hello whole town') && received.bob.includes('hello whole town'));
+
+    console.log('\n[4] Area messages stay out of the town-wide log');
+    const town = await history(townID, alice, undefined);
+    check('Town-wide history has only the town message', JSON.stringify(bodies(town)) === '["hello whole town"]', JSON.stringify(bodies(town)));
+    const t1 = await history(townID, alice, TABLE_1.id);
+    check('No Table 1 history is served from the town-wide log', t1.length === 0, JSON.stringify(bodies(t1)));
+
+    console.log('\n[5] Posting into an area you are not in is rejected');
     say(bob, 'spoofed into table 1', TABLE_1.id); // bob is at Table 2
     await sleep(200);
-    const t1AfterSpoof = await history(townID, alice, TABLE_1.id);
-    check('Spoofed message from a non-occupant is rejected', !bodies(t1AfterSpoof).includes('spoofed into table 1') && !received.alice.includes('spoofed into table 1'), JSON.stringify(bodies(t1AfterSpoof)));
-    const t1AsBob = await history(townID, bob, TABLE_1.id);
-    check('Non-occupant cannot fetch Table 1 history', t1AsBob.length === 0, JSON.stringify(bodies(t1AsBob)));
+    check('Alice did NOT receive the spoofed message', !received.alice.includes('spoofed into table 1'), JSON.stringify(received.alice));
+    const townAfterSpoof = await history(townID, alice, undefined);
+    check('Spoofed message was not logged town-wide either', !bodies(townAfterSpoof).includes('spoofed into table 1'));
 
-    console.log('\n[3] Alice (last occupant) leaves Table 1');
+    console.log('\n[6] Joining and leaving an area starts and stops delivery');
+    moveTo(alice, OUTSIDE); // leave Table 1
+    await sleep(200);
+    moveTo(alice, { x: TABLE_2.x + 10, y: TABLE_2.y }); // join bob at Table 2
+    await sleep(200);
+    say(bob, 'welcome alice', TABLE_2.id);
+    await sleep(200);
+    check('Alice receives Table 2 chat after joining', received.alice.includes('welcome alice'), JSON.stringify(received.alice));
     moveTo(alice, OUTSIDE);
-    await sleep(300);
-    check('conversationAreaChatCleared received for Table 1', clearedEvents.includes(TABLE_1.id), JSON.stringify(clearedEvents));
-    check('No clear event for Table 2 (bob still there)', !clearedEvents.includes(TABLE_2.id));
-    const t1AfterLeave = await history(townID, alice, TABLE_1.id);
-    check('Table 1 buffer is empty after teardown', t1AfterLeave.length === 0, JSON.stringify(bodies(t1AfterLeave)));
-    const t2AfterLeave = await history(townID, bob, TABLE_2.id);
-    check('Table 2 buffer is untouched', t2AfterLeave.length === 1, JSON.stringify(bodies(t2AfterLeave)));
-
-    console.log('\n[4] New session at Table 1');
-    moveTo(alice, TABLE_1);
     await sleep(200);
-    await startSession(townID, alice, TABLE_1, 'second session');
-    say(alice, 'fresh start', TABLE_1.id);
+    say(bob, 'after alice left', TABLE_2.id);
     await sleep(200);
-    const t1New = await history(townID, alice, TABLE_1.id);
-    check('New session only sees new messages', JSON.stringify(bodies(t1New)) === '["fresh start"]', JSON.stringify(bodies(t1New)));
+    check('Alice stops receiving Table 2 chat after leaving', !received.alice.includes('after alice left'), JSON.stringify(received.alice));
   } finally {
     alice.socket.disconnect();
     bob.socket.disconnect();
