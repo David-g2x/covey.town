@@ -1,5 +1,6 @@
 import { ITiledMap, ITiledMapObjectLayer } from '@jonbell/tiled-map-type-guard';
 import { nanoid } from 'nanoid';
+import { performance } from 'perf_hooks';
 import { BroadcastOperator } from 'socket.io';
 import InvalidParametersError from '../lib/InvalidParametersError';
 import IVideoClient from '../lib/IVideoClient';
@@ -26,6 +27,7 @@ import ConversationArea from './ConversationArea';
 import GameAreaFactory from './games/GameAreaFactory';
 import InteractableArea from './InteractableArea';
 import Npc from './Npc';
+import NpcPatrol, { defaultNpcWaypoints } from './NpcPatrol';
 import ViewingArea from './ViewingArea';
 
 /**
@@ -102,6 +104,12 @@ export default class Town {
   /** Stores the town's NPC object. Made it optional so town can be created before its NPC */
   private _npc?: Npc;
 
+  /** Tracks this town's progress along the NPC route. */
+  private _npcPatrol?: NpcPatrol;
+
+  /** Stores the timer so we can prevent duplicates and stop it later. */
+  private _npcPatrolTimer?: ReturnType<typeof setInterval>;
+
   constructor(
     friendlyName: string,
     isPubliclyListed: boolean,
@@ -138,6 +146,78 @@ export default class Town {
 
   public get npc(): NpcModel | undefined {
     return this._npc?.toModel();
+  }
+
+  /** Prepares the NPC's route without starting a timer. */
+  public initializeNpcPatrol(): void {
+    if (!this._npc) {
+      throw new Error('Town has not initialized NPC');
+    }
+
+    // Keep the current progress if the patrol already exists.
+    if (this._npcPatrol) {
+      return;
+    }
+
+    const { location } = this._npc.toModel();
+    const start = defaultNpcWaypoints[0];
+
+    // Spawning must place the NPC at the start of its route.
+    if (location.x !== start.x || location.y !== start.y) {
+      throw new Error('NPC must spawn at the first patrol checkpoint');
+    }
+
+    // Change 65 for walking speed (pixels/second) and 350 for pause time (milliseconds).
+    this._npcPatrol = new NpcPatrol(defaultNpcWaypoints, 65, 350);
+  }
+
+  /** Starts automatic patrol updates. */
+  public startNpcPatrol(): void {
+    if (this._npcPatrolTimer !== undefined) {
+      return;
+    }
+
+    this.initializeNpcPatrol();
+    let lastUpdateMs = performance.now();
+
+    // Check movement every 100 milliseconds.
+    this._npcPatrolTimer = setInterval(() => {
+      const nowMs = performance.now();
+      const elapsedMs = nowMs - lastUpdateMs;
+      lastUpdateMs = nowMs;
+
+      this.advanceNpcPatrol(elapsedMs);
+    }, 100);
+  }
+
+  /** Stops automatic updates without resetting the route. */
+  public stopNpcPatrol(): void {
+    if (this._npcPatrolTimer !== undefined) {
+      clearInterval(this._npcPatrolTimer);
+      this._npcPatrolTimer = undefined;
+    }
+  }
+
+  /** Calculates the next position and broadcasts it if anything changed. */
+  public advanceNpcPatrol(elapsedMs: number): void {
+    if (!this._npc || !this._npcPatrol) {
+      throw new Error('Town has not initialized NPC patrol');
+    }
+
+    const current = this._npc.toModel();
+    const next = this._npcPatrol.advance(elapsedMs);
+
+    // Indicators for when an update is necessary
+    if (
+      current.location.x !== next.x ||
+      current.location.y !== next.y ||
+      current.location.rotation !== next.rotation ||
+      current.location.moving !== next.moving ||
+      current.location.interactableID !== next.interactableID ||
+      current.state !== 'patrolling'
+    ) {
+      this.updateNpcMovement(next, 'patrolling');
+    }
   }
 
   /**
@@ -436,6 +516,7 @@ export default class Town {
    * disconnects all players.
    */
   public disconnectAllPlayers(): void {
+    this.stopNpcPatrol();
     this._broadcastEmitter.emit('townClosing');
     this._connectedSockets.forEach(eachSocket => eachSocket.disconnect(true));
   }

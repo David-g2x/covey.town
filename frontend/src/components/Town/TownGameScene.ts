@@ -2,7 +2,7 @@ import assert from 'assert';
 import Phaser from 'phaser';
 import PlayerController, { MOVEMENT_SPEED } from '../../classes/PlayerController';
 import TownController from '../../classes/TownController';
-import { PlayerLocation } from '../../types/CoveyTownSocket';
+import { NpcModel, PlayerLocation } from '../../types/CoveyTownSocket';
 import { Callback } from '../VideoCall/VideoFrontend/types';
 import Interactable from './Interactable';
 import ConversationArea from './interactables/ConversationArea';
@@ -36,6 +36,10 @@ export default class TownGameScene extends Phaser.Scene {
   }
 
   private _players: PlayerController[] = [];
+
+  private _npcSprite?: Phaser.GameObjects.Sprite;
+
+  private _npcLabel?: Phaser.GameObjects.Text;
 
   private _interactables: Interactable[] = [];
 
@@ -134,6 +138,79 @@ export default class TownGameScene extends Phaser.Scene {
       this._resourcePathPrefix + '/assets/atlas/atlas.json',
     );
   }
+
+  /** Displays the latest NPC position received from the server. */
+  private _onNpcUpdated = (npc: NpcModel | undefined): void => {
+    if (!npc) {
+      this._removeNpcDisplay();
+      return;
+    }
+
+    const { location } = npc;
+
+    // Temporary Misa fallback. NPC appearance IDs do not have verified assets yet.
+    if (!this._npcSprite) {
+      this._npcSprite = this.add
+        .sprite(location.x, location.y, 'atlas', `misa-${location.rotation}`)
+        .setDepth(6);
+
+      this._npcLabel = this.add
+        .text(location.x, location.y - 40, npc.name, {
+          font: '14px monospace',
+          color: '#ffffff',
+          backgroundColor: '#202530',
+        })
+        .setOrigin(0.5, 1)
+        .setDepth(20);
+    }
+
+    const sprite = this._npcSprite;
+    const label = this._npcLabel;
+    if (!label) {
+      return;
+    }
+
+    label.setText(npc.name);
+
+    if (location.moving) {
+      sprite.anims.play(`misa-${location.rotation}-walk`, true);
+    } else {
+      sprite.anims.stop();
+      sprite.setTexture('atlas', `misa-${location.rotation}`);
+    }
+
+    // Replace the previous smoothing animation with the newest server position.
+    this.tweens.killTweensOf(sprite);
+    this.tweens.add({
+      targets: sprite,
+      x: location.x,
+      y: location.y,
+      duration: 100,
+      ease: 'Linear',
+      onUpdate: () => {
+        label.setPosition(sprite.x, sprite.y - 40);
+      },
+    });
+  };
+
+  /** Removes the NPC's sprite, label, and smoothing animation. */
+  private _removeNpcDisplay(): void {
+    if (this._npcSprite) {
+      this.tweens.killTweensOf(this._npcSprite);
+    }
+    this._npcSprite?.destroy();
+    this._npcSprite = undefined;
+    this._npcLabel?.destroy();
+    this._npcLabel = undefined;
+  }
+
+  /** Removes the NPC listener and display when this scene closes. */
+  private _cleanupNpc = (): void => {
+    this.coveyTownController.removeListener('npcUpdated', this._onNpcUpdated);
+    this.events.off(Phaser.Scenes.Events.SHUTDOWN, this._cleanupNpc);
+    this.events.off(Phaser.Scenes.Events.DESTROY, this._cleanupNpc);
+    this._removeNpcDisplay();
+  };
 
   updatePlayers(players: PlayerController[]) {
     //Make sure that each player has sprites
@@ -513,6 +590,15 @@ export default class TownGameScene extends Phaser.Scene {
     this._onGameReadyListeners.forEach(listener => listener());
     this._onGameReadyListeners = [];
     this.coveyTownController.addListener('playersChanged', players => this.updatePlayers(players));
+
+    // Listen after the atlas and walking animations are ready.
+    this.coveyTownController.removeListener('npcUpdated', this._onNpcUpdated);
+    this.coveyTownController.addListener('npcUpdated', this._onNpcUpdated);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, this._cleanupNpc);
+    this.events.once(Phaser.Scenes.Events.DESTROY, this._cleanupNpc);
+
+    // Display the current snapshot, including when joining an active patrol.
+    this._onNpcUpdated(this.coveyTownController.npc);
   }
 
   createPlayerSprites(player: PlayerController) {

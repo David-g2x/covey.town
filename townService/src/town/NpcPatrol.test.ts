@@ -1,0 +1,124 @@
+import NpcPatrol, { defaultNpcWaypoints } from './NpcPatrol';
+
+describe('NpcPatrol', () => {
+  it('starts at the first sandbox checkpoint, standing still', () => {
+    const patrol = new NpcPatrol(defaultNpcWaypoints, 65, 350);
+
+    expect(patrol.location).toEqual({
+      ...defaultNpcWaypoints[0],
+      rotation: 'front',
+      moving: false,
+    });
+  });
+
+  it('moves 65 pixels in one second along the sandbox route', () => {
+    const patrol = new NpcPatrol(defaultNpcWaypoints, 65, 350);
+    const start = defaultNpcWaypoints[0];
+    const location = patrol.advance(1000);
+
+    expect(Math.hypot(location.x - start.x, location.y - start.y)).toBeCloseTo(65);
+    expect(location.rotation).toBe('right');
+    expect(location.moving).toBe(true);
+  });
+
+  it('moves at the same speed diagonally', () => {
+    // These points are exactly 500 pixels apart.
+    const patrol = new NpcPatrol(
+      [
+        { x: 0, y: 0 },
+        { x: 300, y: 400 },
+      ],
+      100,
+    );
+
+    const location = patrol.advance(1000);
+
+    expect(location.x).toBeCloseTo(60);
+    expect(location.y).toBeCloseTo(80);
+    expect(location.rotation).toBe('front');
+    expect(location.moving).toBe(true);
+  });
+
+  it('reaches the first target, pauses, and then continues', () => {
+    const patrol = new NpcPatrol(defaultNpcWaypoints, 65, 350);
+    const start = defaultNpcWaypoints[0];
+    const target = defaultNpcWaypoints[1];
+    const travelMs = (Math.hypot(target.x - start.x, target.y - start.y) / 65) * 1000;
+
+    expect(patrol.advance(travelMs)).toEqual({
+      ...target,
+      rotation: 'right',
+      moving: false,
+    });
+
+    expect(patrol.advance(300).moving).toBe(false);
+
+    // Finish the remaining 50 ms of waiting, then walk for 100 ms.
+    const location = patrol.advance(150);
+
+    expect(Math.hypot(location.x - target.x, location.y - target.y)).toBeCloseTo(6.5);
+    expect(location.moving).toBe(true);
+  });
+
+  it('handles delayed updates the same as frequent updates', () => {
+    const delayed = new NpcPatrol(defaultNpcWaypoints, 65, 350);
+    const frequent = new NpcPatrol(defaultNpcWaypoints, 65, 350);
+
+    delayed.advance(10000);
+
+    for (let count = 0; count < 100; count++) {
+      frequent.advance(100);
+    }
+
+    expect(frequent.location.x).toBeCloseTo(delayed.location.x);
+    expect(frequent.location.y).toBeCloseTo(delayed.location.y);
+    expect(frequent.location.rotation).toBe(delayed.location.rotation);
+    expect(frequent.location.moving).toBe(delayed.location.moving);
+  });
+
+  it('reverses after one full sandbox loop, then goes forward again', () => {
+    // No pauses here so the loop time only includes walking.
+    const patrol = new NpcPatrol(defaultNpcWaypoints, 65);
+    const start = defaultNpcWaypoints[0];
+    let loopDistance = 0;
+
+    defaultNpcWaypoints.forEach((point, index) => {
+      const next = defaultNpcWaypoints[(index + 1) % defaultNpcWaypoints.length];
+      loopDistance += Math.hypot(next.x - point.x, next.y - point.y);
+    });
+
+    const loopMs = (loopDistance / 65) * 1000;
+
+    // After one loop, walk 100 ms toward the last checkpoint.
+    const reversed = patrol.advance(loopMs + 100);
+
+    expect(reversed.x).toBeGreaterThan(start.x);
+    expect(reversed.y).toBeGreaterThan(start.y);
+    expect(reversed.rotation).toBe('front');
+
+    // Finish the reverse loop, then walk 100 ms toward checkpoint 1.
+    const forward = patrol.advance(loopMs);
+
+    expect(forward.rotation).toBe('right');
+    expect(Math.hypot(forward.x - start.x, forward.y - start.y)).toBeCloseTo(6.5);
+  });
+
+  it('keeps patrols independent and protects stored coordinates', () => {
+    const route = defaultNpcWaypoints.map(point => ({ ...point }));
+    const first = new NpcPatrol(route, 65);
+    const second = new NpcPatrol(route, 65);
+
+    route[1].x = 999;
+    first.advance(1000);
+
+    const snapshot = first.location;
+    snapshot.x = 999;
+
+    expect(first.location.x).not.toBe(999);
+    expect(second.location).toEqual({
+      ...defaultNpcWaypoints[0],
+      rotation: 'front',
+      moving: false,
+    });
+  });
+});

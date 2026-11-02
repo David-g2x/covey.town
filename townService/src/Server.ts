@@ -10,6 +10,7 @@ import { RegisterRoutes } from '../generated/routes';
 import TownsStore from './lib/TownsStore';
 import { ClientToServerEvents, ServerToClientEvents } from './types/CoveyTownSocket';
 import { TownsController } from './town/TownsController';
+import { defaultNpcWaypoints } from './town/NpcPatrol';
 import { logError } from './Utils';
 import createLLMRouter from './llm/LLMRouter';
 
@@ -76,6 +77,27 @@ server.listen(process.env.PORT || 8081, () => {
   // eslint-disable-next-line no-console
   console.log(`Listening on ${address.port}`);
   if (process.env.DEMO_TOWN_ID) {
-    TownsStore.getInstance().createTown(process.env.DEMO_TOWN_ID, false);
+    TownsStore.getInstance()
+      .createTown(process.env.DEMO_TOWN_ID, false)
+      .then(town => {
+        if (process.env.NODE_ENV === 'development' && process.env.NPC_PATROL_DEMO === 'true') {
+          // Temporary development NPC for testing the server patrol.
+          // Production spawning will use the town's resolved configuration.
+          town.initializeNpc({
+            id: 'town-guide',
+            name: 'Jane Doe',
+            appearance: 'sky-explorer-female',
+            personality: 'friendly-helper',
+            location: {
+              ...defaultNpcWaypoints[0],
+              rotation: 'front',
+              moving: false,
+            },
+            state: 'patrolling',
+          });
+          town.startNpcPatrol();
+        }
+      })
+      .catch(logError);
   }
 });
