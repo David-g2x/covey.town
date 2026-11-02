@@ -166,7 +166,12 @@ export async function streamNpcReply(
     }
     // The stream ended without a done or error event
     fail();
-  } catch {
+  } catch (err) {
+    // Also catches errors thrown by the callbacks, which would otherwise be hidden from developers
+    if (!signal?.aborted) {
+      // eslint-disable-next-line no-console
+      console.error('NPC reply failed:', err);
+    }
     fail();
   } finally {
     clearTimeout(idleTimer);

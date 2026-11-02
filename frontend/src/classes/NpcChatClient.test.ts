@@ -117,6 +117,16 @@ describe('recentMessages', () => {
 });
 
 describe('streamNpcReply', () => {
+  let consoleError: jest.SpyInstance;
+
+  beforeEach(() => {
+    consoleError = jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    consoleError.mockRestore();
+  });
+
   it('sends only the messages the server accepts', async () => {
     const messages = conversation(21);
     const fetchFn = mockFetch([sse('done', {})]);
@@ -236,6 +246,34 @@ describe('streamNpcReply', () => {
     expect(cb.onToken.mock.calls).toEqual([['one']]);
     expect(cb.onDone).not.toHaveBeenCalled();
     expect(cb.onError).not.toHaveBeenCalled();
+  });
+
+  it('logs an error thrown by a callback and reports the fallback message', async () => {
+    const cb = callbacks();
+    const error = new Error('bug in the chat window');
+    cb.onToken.mockImplementation(() => {
+      throw error;
+    });
+    const fetchFn = mockFetch([sse('token', { token: 'Hi' }), sse('done', {})]);
+    await streamNpcReply(player, MESSAGES, cb, { baseUrl: BASE_URL, fetchFn });
+
+    expect(consoleError).toHaveBeenCalledWith('NPC reply failed:', error);
+    expect(cb.onError).toHaveBeenCalledTimes(1);
+    expect(cb.onError).toHaveBeenCalledWith(FALLBACK_MESSAGE);
+  });
+
+  it('does not log an error when the caller aborts', async () => {
+    const cb = callbacks();
+    const caller = new AbortController();
+    cb.onToken.mockImplementation(() => caller.abort());
+    const fetchFn = mockFetch([sse('token', { token: 'Hi' })], { hang: true });
+    await streamNpcReply(player, MESSAGES, cb, {
+      baseUrl: BASE_URL,
+      fetchFn,
+      signal: caller.signal,
+    });
+
+    expect(consoleError).not.toHaveBeenCalled();
   });
 
   it('does not send a request if the signal is already aborted', async () => {
