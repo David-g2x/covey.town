@@ -37,8 +37,5 @@ export function resolveNpcConfig(
   if (input?.personality !== undefined) {
     resolved.personality = input.personality;
   }
-  if (input?.domainContext !== undefined) {
-    resolved.domainContext = input.domainContext;
-  }
   return resolved;
 }

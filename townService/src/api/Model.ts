@@ -61,8 +61,8 @@ export interface TownCreateParams {
   mapFile?: string;
 
   /**
-   * Optional configuration for the town's AI Town Guide (name, character model, personality,
-   * domain context). Omitted fields, or the whole object, fall back to the default guide.
+   * Optional configuration for the town's AI Town Guide (name, character model,
+   * personality). Omitted fields, or the whole object, fall back to the default guide.
    *
    * No password is required: the town update password is only generated when the town is
    * constructed, so whoever creates the town is its owner. Later edits will go through a

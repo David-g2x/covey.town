@@ -131,12 +131,11 @@ describe('TownsController integration tests', () => {
           personality: defaultNpcConfig.personality,
         });
       });
-      it('Stores a full npcConfig as given, including domainContext', async () => {
+      it('Stores a full npcConfig as given', async () => {
         const npcConfig: NpcConfig = {
           name: 'Full Guide',
           appearance: 'tech-friend-female',
           personality: 'calm-mentor',
-          domainContext: 'Knows where the whiteboards are',
         };
         const town = await createTownForTesting(undefined, false, npcConfig);
         expect(npcConfigOf(town.townID)).toEqual(npcConfig);
@@ -217,7 +216,7 @@ describe('TownsController integration tests', () => {
     it('Leaves no NPC config behind: the deleted town, and its guide, are gone from the store', async () => {
       const { townID, townUpdatePassword } = await createTownForTesting(undefined, true, {
         name: 'Doomed Guide',
-        domainContext: 'Secret owner-only context',
+        personality: 'calm-mentor',
       });
       expect(npcConfigOf(townID).name).toBe('Doomed Guide');
 
@@ -330,13 +329,11 @@ describe('TownsController integration tests', () => {
       await controller.updateTownNpcConfig(town.townID, town.townUpdatePassword, {
         name: 'After',
         appearance: 'cozy-guide-male',
-        domainContext: 'Added later',
       });
       expect(npcConfigOf(town.townID)).toEqual({
         name: 'After',
         appearance: 'cozy-guide-male',
         personality: defaultNpcConfig.personality,
-        domainContext: 'Added later',
       });
     });
     it('Merges over the current config, not the defaults', async () => {
@@ -344,7 +341,6 @@ describe('TownsController integration tests', () => {
         name: 'Current',
         appearance: 'tech-friend-male',
         personality: 'curious-explorer',
-        domainContext: 'Existing context',
       });
       await controller.updateTownNpcConfig(town.townID, town.townUpdatePassword, {
         personality: 'calm-mentor',
@@ -353,7 +349,6 @@ describe('TownsController integration tests', () => {
         name: 'Current',
         appearance: 'tech-friend-male',
         personality: 'calm-mentor',
-        domainContext: 'Existing context',
       });
     });
     it('Accepts an empty body, leaving the config unchanged', async () => {

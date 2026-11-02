@@ -10,9 +10,6 @@ describe('NpcConfig', () => {
         personality: 'friendly-helper',
       });
     });
-    it('Has no domainContext', () => {
-      expect(defaultNpcConfig.domainContext).toBeUndefined();
-    });
   });
 
   describe('resolveNpcConfig', () => {
@@ -27,7 +24,6 @@ describe('NpcConfig', () => {
         name: 'Guide',
         appearance: 'tech-friend-male',
         personality: 'calm-mentor',
-        domainContext: 'Knows the library hours',
       };
       expect(resolveNpcConfig(full)).toEqual(full);
     });
@@ -38,38 +34,27 @@ describe('NpcConfig', () => {
         personality: defaultNpcConfig.personality,
       });
     });
-    it.each(['name', 'appearance', 'personality', 'domainContext'] as const)(
+    it.each(['name', 'appearance', 'personality'] as const)(
       'Falls back to the base when %s is explicitly undefined',
       field => {
         expect(resolveNpcConfig({ [field]: undefined })).toEqual(defaultNpcConfig);
       },
     );
-    it('Keeps a domainContext that is only in the base', () => {
-      const base: NpcConfig = { ...defaultNpcConfig, domainContext: 'Kept' };
-      expect(resolveNpcConfig({ name: 'Renamed' }, base)).toEqual({
-        name: 'Renamed',
-        appearance: base.appearance,
-        personality: base.personality,
-        domainContext: 'Kept',
-      });
-    });
     it('Merges over the given base rather than the defaults', () => {
       const base: NpcConfig = {
         name: 'Current',
         appearance: 'cozy-guide-male',
         personality: 'witty-sidekick',
-        domainContext: 'Current context',
       };
       expect(resolveNpcConfig({ personality: 'curious-explorer' }, base)).toEqual({
         name: 'Current',
         appearance: 'cozy-guide-male',
         personality: 'curious-explorer',
-        domainContext: 'Current context',
       });
     });
     it('Does not modify the defaults or the base that was passed in', () => {
       const base: NpcConfig = { ...defaultNpcConfig, name: 'Base' };
-      resolveNpcConfig({ name: 'Other', domainContext: 'Added' }, base);
+      resolveNpcConfig({ name: 'Other', appearance: 'tech-friend-male' }, base);
       expect(base).toEqual({
         name: 'Base',
         appearance: defaultNpcConfig.appearance,

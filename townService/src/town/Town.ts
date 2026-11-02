@@ -75,8 +75,8 @@ export default class Town {
   }
 
   /**
-   * This town's AI Town Guide configuration, including the owner-only `domainContext`.
-   * Server-side only: clients receive the public `NpcModel` instead.
+   * This town's AI Town Guide configuration. Server-side only: clients receive the public
+   * `NpcModel` instead.
    *
    * @returns a copy, so that callers can not modify this town's stored configuration
    */
@@ -131,8 +131,8 @@ export default class Town {
    * Updates this town's AI Town Guide configuration, merging the requested changes over the
    * town's current configuration rather than over the defaults.
    *
-   * Deliberately does not broadcast: `domainContext` is owner-only. Publishing the public
-   * `NpcModel` to clients is handled separately.
+   * Deliberately does not broadcast: publishing the public `NpcModel` to clients is handled
+   * separately.
    *
    * @param npcConfig the requested changes; absent fields keep their current value
    * @returns the town's new configuration

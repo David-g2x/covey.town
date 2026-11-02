@@ -49,8 +49,8 @@ User Story 1: the town owner sets up an "AI Town Guide" when creating a town.
   anything added there would reach every player.
 - **IDs, not labels:** the API stores IDs such as `'sky-explorer-female'`. The frontend maps
   IDs to display labels and sprites.
-- Clients only ever receive `NpcModel` (in `TownJoinResponse.npc` and `npcUpdated`), which
-  leaves out `domainContext`.
+- Clients only ever receive `NpcModel` (in `TownJoinResponse.npc` and `npcUpdated`), never
+  the stored `NpcConfig`.
 
 ### Figma design element to backend field
 
@@ -60,7 +60,6 @@ User Story 1: the town owner sets up an "AI Town Guide" when creating a town.
 | "AI Town Guide Name" text box | `NpcConfig.name` | 1–24 characters |
 | Character Model picker (6 models) | `NpcConfig.appearance: NpcAppearanceID` | Picker order: `sky-explorer-male`, `cozy-guide-male`, `tech-friend-male`, `sky-explorer-female`, `cozy-guide-female`, `tech-friend-female` |
 | "Personality Type" dropdown | `NpcConfig.personality: NpcPersonality` | `friendly-helper` "Friendly helper", `curious-explorer` "Curious explorer", `witty-sidekick` "Witty sidekick", `calm-mentor` "Calm mentor" |
-| *(not on the form)* | `NpcConfig.domainContext?` | Optional, 1–500 characters, owner-only and never broadcast. Required by Story 1 |
 | Guide name and model seen by joining players | `TownJoinResponse.npc: NpcModel` (`name`, `appearance`) | |
 | Chat header "● Online · &lt;personality&gt;" | `NpcModel.personality` | The frontend maps the ID to its label |
 | NPC walking / stopping for a player | `NpcModel.state: NpcActivityState` | `'patrolling'` or `'facing-player'`, pushed with the `npcUpdated` event |
@@ -74,7 +73,6 @@ These apply when the toggle is off, `npcConfig` is omitted, or any field is left
 | `name` | `"Jane Doe"` |
 | `appearance` | `'sky-explorer-female'` (picker index 3) |
 | `personality` | `'friendly-helper'` |
-| `domainContext` | none |
 
 `shared/` contains types only, so the runtime default object belongs in `townService` (and
 in `frontend` for the form's initial values).
@@ -86,10 +84,10 @@ in `frontend` for the form's initial values).
 | `NpcID` | `string` |
 | `NpcAppearanceID` | the six character-model IDs above |
 | `NpcPersonality` | the four personality IDs above. Because the list is fixed, the owner can't inject free text into the persona part of the prompt |
-| `NpcConfig` | `{ name; appearance; personality; domainContext? }`, with tsoa `@minLength`/`@maxLength` on the strings |
+| `NpcConfig` | `{ name; appearance; personality }`, with tsoa `@minLength`/`@maxLength` on `name` |
 | `NpcConfigInput` | `Partial<NpcConfig>`. tsoa emits it as `Partial_NpcConfig_` and keeps the enums and limits |
 | `NpcActivityState` | `'patrolling' \| 'facing-player'` |
-| `NpcModel` | `{ id; name; appearance; personality; location: PlayerLocation; state }`. This is the public view, without `domainContext` |
+| `NpcModel` | `{ id; name; appearance; personality; location: PlayerLocation; state }`. This is the public view |
 | `TownJoinResponse.npc?` | `NpcModel`. Optional so that existing fixtures compile |
 | `ServerToClientEvents.npcUpdated` | `(npc: NpcModel) => void` |
 
@@ -370,13 +368,7 @@ the class: the password check stays inside the store, and the controller only se
 
 Nothing here sends the NPC config to clients. `Town.npcConfig` exists so that later work can
 read it; putting the public `NpcModel` into the join response and broadcasting `npcUpdated`
-belongs to the NPC runtime issues (#26/#27). `domainContext` must never leave the server.
-
-### Known limitation
-
-`NpcConfigInput` is `Partial<NpcConfig>`, and `undefined` means "keep the current value", so
-there is no way to **clear** a `domainContext` once set; it can only be overwritten with new
-text. If clearing is needed, the input type would have to accept `null` for that field.
+belongs to the NPC runtime issues (#26/#27).
 
 ### Status codes: `InvalidParametersError` now returns 400
 

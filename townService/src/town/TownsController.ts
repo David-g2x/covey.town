@@ -99,7 +99,7 @@ export class TownsController extends Controller {
    *
    * Changes are merged over the town's current configuration, so a request may send only the
    * fields it wants to change. This is deliberately separate from PATCH /towns/{townID}:
-   * those settings are broadcast to every client, whereas `domainContext` is owner-only.
+   * those settings are broadcast to every client, whereas this config stays on the server.
    *
    * @param townID town whose guide should be updated
    * @param townUpdatePassword town update password, must match the password returned by createTown
