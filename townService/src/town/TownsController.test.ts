@@ -2,7 +2,15 @@ import assert from 'assert';
 import { DeepMockProxy, mockDeep } from 'jest-mock-extended';
 import { nanoid } from 'nanoid';
 import { Town } from '../api/Model';
-import { ConversationArea, Interactable, TownEmitter, ViewingArea } from '../types/CoveyTownSocket';
+import {
+  ConversationArea,
+  Interactable,
+  NpcConfig,
+  NpcConfigInput,
+  TownEmitter,
+  ViewingArea,
+} from '../types/CoveyTownSocket';
+import { defaultNpcConfig } from './NpcConfig';
 import TownsStore from '../lib/TownsStore';
 import {
   createConversationForTesting,
@@ -41,6 +49,7 @@ describe('TownsController integration tests', () => {
   async function createTownForTesting(
     friendlyNameToUse?: string,
     isPublic = false,
+    npcConfig?: NpcConfigInput,
   ): Promise<TestTownData> {
     const friendlyName =
       friendlyNameToUse !== undefined
@@ -50,6 +59,7 @@ describe('TownsController integration tests', () => {
       friendlyName,
       isPubliclyListed: isPublic,
       mapFile: 'testData/indoors.json',
+      npcConfig,
     });
     return {
       friendlyName,
@@ -57,6 +67,17 @@ describe('TownsController integration tests', () => {
       townID: ret.townID,
       townUpdatePassword: ret.townUpdatePassword,
     };
+  }
+  /**
+   * Reads a town's stored NPC configuration straight from the store: it is deliberately not
+   * exposed to clients, so there is no controller route that returns it.
+   */
+  function npcConfigOf(townID: string): NpcConfig {
+    const town = TownsStore.getInstance().getTownByID(townID);
+    if (!town) {
+      throw new Error(`Expected a town with ID ${townID}`);
+    }
+    return town.npcConfig;
   }
   function getBroadcastEmitterForTownID(townID: string) {
     const ret = createdTownEmitters.get(townID);
@@ -92,6 +113,53 @@ describe('TownsController integration tests', () => {
     });
     it('Prohibits a blank friendlyName', async () => {
       await expect(createTownForTesting('')).rejects.toThrowError();
+    });
+    describe('npcConfig', () => {
+      it('Stores the default guide when no npcConfig is given', async () => {
+        const town = await createTownForTesting();
+        expect(npcConfigOf(town.townID)).toEqual(defaultNpcConfig);
+      });
+      it('Stores the default guide when npcConfig is empty', async () => {
+        const town = await createTownForTesting(undefined, false, {});
+        expect(npcConfigOf(town.townID)).toEqual(defaultNpcConfig);
+      });
+      it('Fills in the defaults for the fields a partial npcConfig leaves out', async () => {
+        const town = await createTownForTesting(undefined, false, { name: 'Partial Guide' });
+        expect(npcConfigOf(town.townID)).toEqual({
+          name: 'Partial Guide',
+          appearance: defaultNpcConfig.appearance,
+          personality: defaultNpcConfig.personality,
+        });
+      });
+      it('Stores a full npcConfig as given', async () => {
+        const npcConfig: NpcConfig = {
+          name: 'Full Guide',
+          appearance: 'tech-friend-female',
+          personality: 'calm-mentor',
+        };
+        const town = await createTownForTesting(undefined, false, npcConfig);
+        expect(npcConfigOf(town.townID)).toEqual(npcConfig);
+      });
+      it('Keeps each town’s guide separate from every other town’s', async () => {
+        const first = await createTownForTesting(undefined, false, { name: 'First Guide' });
+        const second = await createTownForTesting(undefined, false, {
+          name: 'Second Guide',
+          personality: 'witty-sidekick',
+        });
+        const third = await createTownForTesting();
+
+        expect(npcConfigOf(first.townID).name).toBe('First Guide');
+        expect(npcConfigOf(first.townID).personality).toBe(defaultNpcConfig.personality);
+        expect(npcConfigOf(second.townID).name).toBe('Second Guide');
+        expect(npcConfigOf(second.townID).personality).toBe('witty-sidekick');
+        expect(npcConfigOf(third.townID)).toEqual(defaultNpcConfig);
+      });
+      it('Does not let a caller change a stored guide by modifying the object it returns', async () => {
+        const town = await createTownForTesting(undefined, false, { name: 'Original' });
+        const config = npcConfigOf(town.townID);
+        config.name = 'Mutated';
+        expect(npcConfigOf(town.townID).name).toBe('Original');
+      });
     });
   });
 
@@ -144,6 +212,17 @@ describe('TownsController integration tests', () => {
       if (listedTowns.find(r => r.townID === townID)) {
         fail('Expected the deleted town to no longer be listed');
       }
+    });
+    it('Leaves no NPC config behind: the deleted town, and its guide, are gone from the store', async () => {
+      const { townID, townUpdatePassword } = await createTownForTesting(undefined, true, {
+        name: 'Doomed Guide',
+        personality: 'calm-mentor',
+      });
+      expect(npcConfigOf(townID).name).toBe('Doomed Guide');
+
+      await controller.deleteTown(townID, townUpdatePassword);
+
+      expect(TownsStore.getInstance().getTownByID(townID)).toBeUndefined();
     });
     it('Informs all players when a town is destroyed using the broadcast emitter and then disconnects them', async () => {
       const town = await createTownForTesting();

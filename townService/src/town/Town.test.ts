@@ -926,7 +926,7 @@ describe('Town', () => {
     beforeEach(async () => {
       mockReset(bufferEmitter);
       clockTime = 1000;
-      bufferTown = new Town(nanoid(), false, nanoid(), bufferEmitter, () => clockTime);
+      bufferTown = new Town(nanoid(), false, nanoid(), bufferEmitter, undefined, () => clockTime);
       bufferTown.initializeFromMap(testingMaps.twoConvOneViewing);
       [alice, alicePlayer] = await addPlayerTo(bufferTown);
       [bob, bobPlayer] = await addPlayerTo(bufferTown);

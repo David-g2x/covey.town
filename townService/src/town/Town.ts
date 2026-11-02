@@ -14,6 +14,8 @@ import {
   InteractableCommand,
   InteractableCommandBase,
   InteractableID,
+  NpcConfig,
+  NpcConfigInput,
   PlayerLocation,
   ServerToClientEvents,
   SocketData,
@@ -27,6 +29,7 @@ import ConversationChatBuffer, {
 } from './ConversationChatBuffer';
 import GameAreaFactory from './games/GameAreaFactory';
 import InteractableArea from './InteractableArea';
+import { resolveNpcConfig } from './NpcConfig';
 import ViewingArea from './ViewingArea';
 
 /**
@@ -76,6 +79,16 @@ export default class Town {
     return this._interactables;
   }
 
+  /**
+   * This town's AI Town Guide configuration. Server-side only: clients receive the public
+   * `NpcModel` instead.
+   *
+   * @returns a copy, so that callers can not modify this town's stored configuration
+   */
+  get npcConfig(): NpcConfig {
+    return { ...this._npcConfig };
+  }
+
   /** The list of players currently in the town * */
   private _players: Player[] = [];
 
@@ -99,6 +112,9 @@ export default class Town {
   private _connectedSockets: Set<CoveyTownSocket> = new Set();
 
   private _chatMessages: ChatMessage[] = [];
+
+  /** Resolved configuration of this town's AI Town Guide; never sent to clients as-is */
+  private _npcConfig: NpcConfig;
 
   private _conversationChatBuffer: ConversationChatBuffer;
 
@@ -140,6 +156,7 @@ export default class Town {
     isPubliclyListed: boolean,
     townID: string,
     broadcastEmitter: BroadcastOperator<ServerToClientEvents, SocketData>,
+    npcConfig?: NpcConfigInput,
     clock: () => number = Date.now,
   ) {
     this._townID = townID;
@@ -148,6 +165,7 @@ export default class Town {
     this._isPubliclyListed = isPubliclyListed;
     this._friendlyName = friendlyName;
     this._broadcastEmitter = broadcastEmitter;
+    this._npcConfig = resolveNpcConfig(npcConfig);
     this._conversationChatBuffer = new ConversationChatBuffer(clock);
   }
 
