@@ -84,8 +84,8 @@ export function recentMessages(messages: NpcChatMessage[]): NpcChatMessage[] {
  * reported once through onError with a message that can be shown to the player, and cancelling
  * through the signal calls no callbacks.
  *
- * The townID and session token are sent so the server can later load this town's NPC and check
- * that the player is in the town; /llm/stream does not use them yet.
+ * The townID and session token let the server check that the player is in the town. The server
+ * does not use the townID to load this town's NPC yet, so every town gets the same NPC.
  */
 export async function streamNpcReply(
   player: NpcChatPlayer,
