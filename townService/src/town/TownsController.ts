@@ -60,6 +60,7 @@ export class TownsController extends Controller {
       request.friendlyName,
       request.isPubliclyListed,
       request.mapFile,
+      request.npcConfig,
     );
     return {
       townID,
@@ -185,7 +186,7 @@ export class TownsController extends Controller {
     if (!player) {
       throw new InvalidParametersError('Invalid values specified');
     }
-    const messages = town.getChatMessages(interactableID, player);
+    const messages = town.getChatMessages(interactableID);
     return messages;
   }
 

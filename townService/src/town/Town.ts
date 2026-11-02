@@ -13,6 +13,9 @@ import {
   Interactable,
   InteractableCommand,
   InteractableCommandBase,
+  InteractableID,
+  NpcConfig,
+  NpcConfigInput,
   PlayerLocation,
   ServerToClientEvents,
   SocketData,
@@ -20,8 +23,13 @@ import {
 } from '../types/CoveyTownSocket';
 import { logChatDebug, logError } from '../Utils';
 import ConversationArea from './ConversationArea';
+import ConversationChatBuffer, {
+  ConversationChatBufferView,
+  StampedChatMessage,
+} from './ConversationChatBuffer';
 import GameAreaFactory from './games/GameAreaFactory';
 import InteractableArea from './InteractableArea';
+import { resolveNpcConfig } from './NpcConfig';
 import ViewingArea from './ViewingArea';
 
 /**
@@ -71,6 +79,16 @@ export default class Town {
     return this._interactables;
   }
 
+  /**
+   * This town's AI Town Guide configuration. Server-side only: clients receive the public
+   * `NpcModel` instead.
+   *
+   * @returns a copy, so that callers can not modify this town's stored configuration
+   */
+  get npcConfig(): NpcConfig {
+    return { ...this._npcConfig };
+  }
+
   /** The list of players currently in the town * */
   private _players: Player[] = [];
 
@@ -98,11 +116,54 @@ export default class Town {
 
   private _chatMessages: ChatMessage[] = [];
 
+  /** Resolved configuration of this town's AI Town Guide; never sent to clients as-is */
+  private _npcConfig: NpcConfig;
+
+  private _conversationChatBuffer: ConversationChatBuffer;
+
+  /** Server clock, shared with the chat buffer so stamped times and entry times agree */
+  private readonly _clock: () => number;
+
+  /**
+   * Per-area text chat history, used to build catch-up summaries.
+   *
+   * Read-only: the session lifecycle is driven from this town's interactable entry and exit
+   * paths, so `startSession`, `clear`, `recordEntry` and `recordExit` are not reachable from
+   * outside. Messages go in through `captureStampedMessage`.
+   */
+  get conversationChatBuffer(): ConversationChatBufferView {
+    return this._conversationChatBuffer;
+  }
+
+  /**
+   * Records a message the **server** stamped against its conversation area, if that area has a
+   * live chat session.
+   *
+   * Task 2.10 (#25) calls this from the `chatMessage` socket handler, so it never throws: a
+   * message can legitimately arrive for an area with no session (a conversation area whose
+   * topic was never set, a viewing or game area, or an area that emptied and was cleared
+   * between the client sending and the server receiving), and socket.io does not catch an
+   * exception thrown inside a handler.
+   *
+   * @param areaID the area the message was sent in
+   * @param message a message whose author and timestamp the server set; never a client payload
+   * @returns true if the message was kept, false if it was dropped for having no session
+   */
+  public captureStampedMessage(areaID: InteractableID, message: StampedChatMessage): boolean {
+    if (!this._conversationChatBuffer.hasSession(areaID)) {
+      return false;
+    }
+    this._conversationChatBuffer.captureMessage(areaID, message);
+    return true;
+  }
+
   constructor(
     friendlyName: string,
     isPubliclyListed: boolean,
     townID: string,
     broadcastEmitter: BroadcastOperator<ServerToClientEvents, SocketData>,
+    npcConfig?: NpcConfigInput,
+    clock: () => number = Date.now,
   ) {
     this._townID = townID;
     this._capacity = 50;
@@ -110,6 +171,36 @@ export default class Town {
     this._isPubliclyListed = isPubliclyListed;
     this._friendlyName = friendlyName;
     this._broadcastEmitter = broadcastEmitter;
+    this._npcConfig = resolveNpcConfig(npcConfig);
+    this._clock = clock;
+    this._conversationChatBuffer = new ConversationChatBuffer(clock);
+  }
+
+  /**
+   * Records that a player entered an area, if it is a conversation area with a live session.
+   * Call after the area's occupants have been updated.
+   */
+  private _onInteractableEntry(area: InteractableArea, player: Player): void {
+    if (area instanceof ConversationArea) {
+      this._conversationChatBuffer.recordEntry(area.id, player.id);
+    }
+  }
+
+  /**
+   * Records that a player left an area and, when that was the area's last occupant, ends the
+   * session: the history is deleted and every client is told the area's chat was cleared.
+   *
+   * Call *after* `area.remove(player)`, so that the occupant count is up to date.
+   */
+  private _onInteractableExit(area: InteractableArea, player: Player): void {
+    if (!(area instanceof ConversationArea)) {
+      return;
+    }
+    this._conversationChatBuffer.recordExit(area.id, player.id);
+    if (area.occupants.length === 0 && this._conversationChatBuffer.hasSession(area.id)) {
+      this._conversationChatBuffer.clear(area.id);
+      this._broadcastEmitter.emit('conversationAreaChatCleared', area.id);
+    }
   }
 
   /**
@@ -141,12 +232,14 @@ export default class Town {
     });
 
     // Set up a listener to route chat messages.
-    // Every message is first re-stamped by the server (author and timestamp), so nothing the client
-    // claims about who sent it or when is stored or forwarded.
     // Messages addressed to a conversation area are private to that area: they are only accepted
-    // from a sender who is physically in it, logged in the area's own buffer, and delivered only to
-    // occupants. Everything else is broadcast to the whole town and logged in the town-wide log.
+    // from a current occupant and delivered only to occupants. They are NOT stored here: per-area
+    // history belongs to the conversation chat buffer (Task 2.8), which only captures messages the
+    // server has stamped (Task 2.10). In particular they never go into the town-wide log.
+    // Everything else is broadcast to the whole town and logged in the town-wide log.
     socket.on('chatMessage', (rawMessage: ChatMessage) => {
+      // Re-stamp every message on the server first (author and time), so nothing the client
+      // claims about who sent it or when is stored, buffered or forwarded.
       const message = this._stampChatMessage(newPlayer, rawMessage);
       if (!message) {
         logChatDebug(
@@ -164,13 +257,19 @@ export default class Town {
           );
           return;
         }
-        conversationArea.addChatMessage(message);
         conversationArea.occupants.forEach(occupant =>
           this._socketsByPlayerID.get(occupant.id)?.emit('chatMessage', message),
         );
+        // Never throws: a message for an area with no live session is simply not buffered
+        this.captureStampedMessage(conversationArea.id, {
+          author: message.author,
+          playerID: newPlayer.id,
+          body: message.body,
+          timestamp: new Date(message.dateCreated).getTime(),
+        });
         logChatDebug(
-          `town=${this._townID} from=${newPlayer.userName} body=${preview} -> area "${conversationArea.id}" buffer ` +
-            `(${conversationArea.chatMessages.length} msgs), delivered to ${conversationArea.occupants.length} occupants`,
+          `town=${this._townID} from=${newPlayer.userName} body=${preview} -> area "${conversationArea.id}", ` +
+            `delivered to ${conversationArea.occupants.length} occupants`,
         );
         return;
       }
@@ -292,12 +391,14 @@ export default class Town {
       if (prevInteractable) {
         // Remove from old area
         prevInteractable.remove(player);
+        this._onInteractableExit(prevInteractable, player);
       }
       const newInteractable = this._interactables.find(
         eachArea => eachArea.isActive && eachArea.contains(location),
       );
       if (newInteractable) {
         newInteractable.add(player);
+        this._onInteractableEntry(newInteractable, player);
       }
       location.interactableID = newInteractable?.id;
     } else {
@@ -321,6 +422,7 @@ export default class Town {
     );
     if (area) {
       area.remove(player);
+      this._onInteractableExit(area, player);
     }
   }
 
@@ -350,11 +452,21 @@ export default class Town {
     }
     area.topic = conversationArea.topic;
     area.addPlayersWithinBounds(this._players);
+    // Setting the topic starts a chat session. Players already standing in the area entered at
+    // the same moment, so their catch-up window is empty: they have not missed anything.
+    //
+    // Only when somebody is actually inside: a topic set on an empty area can never be joined,
+    // because _updatePlayerLocation only lets players into an area that already has occupants.
+    // Starting a session there would leave one that no exit could ever clear.
+    if (area.occupants.length > 0) {
+      this._conversationChatBuffer.startSession(area.id);
+      area.occupants.forEach(eachOccupant => this._onInteractableEntry(area, eachOccupant));
+    }
     this._broadcastEmitter.emit('interactableUpdate', area.toModel());
     const topicText = JSON.stringify(area.topic);
     logChatDebug(
-      `town=${this._townID} area "${area.id}" session started (topic=${topicText}, ` +
-        `${area.occupants.length} occupants, buffer ${area.chatMessages.length} msgs)`,
+      `town=${this._townID} area "${area.id}" topic set (topic=${topicText}, ` +
+        `${area.occupants.length} occupants)`,
     );
     return true;
   }
@@ -417,28 +529,19 @@ export default class Town {
   /**
    * Retrieves all chat messages, optionally filtered by interactableID.
    *
-   * If interactableID names a conversation area, returns that area's current-session buffer;
-   * otherwise filters the town-wide log. Conversation-area history is private: when a requester
-   * is given and is not an occupant of that area, an empty list is returned.
+   * Conversation-area messages are never kept in the town-wide log (see the chatMessage handler), so
+   * this returns an empty list for a conversation area. Per-area history is owned by the conversation
+   * chat buffer (Task 2.8) and is populated with server-stamped messages by Task 2.10.
    *
    * @param interactableID optional interactableID to filter by
-   * @param requester the player asking for the history, if the request came from a client
    */
-  public getChatMessages(interactableID: string | undefined, requester?: Player) {
+  public getChatMessages(interactableID: string | undefined) {
     const conversationArea = this._findConversationArea(interactableID);
     if (conversationArea) {
-      if (requester && !this._isPhysicallyIn(requester, conversationArea)) {
-        logChatDebug(
-          `town=${this._townID} history for area "${conversationArea.id}" DENIED: ` +
-            `${requester.userName} is not an occupant`,
-        );
-        return [];
-      }
-      const areaMessages = conversationArea.chatMessages;
       logChatDebug(
-        `town=${this._townID} history for area "${conversationArea.id}": ${areaMessages.length} msgs from area buffer`,
+        `town=${this._townID} history for area "${conversationArea.id}": none kept in the town-wide log`,
       );
-      return areaMessages;
+      return [];
     }
     const filtered = this._chatMessages.filter(
       eachMessage => eachMessage.interactableID === interactableID,
@@ -455,26 +558,19 @@ export default class Town {
    * Finds the conversation area with the given ID, if there is one
    * @param interactableID ID to look up; undefined never matches
    */
-  private _findConversationArea(interactableID: string | undefined): ConversationArea | undefined {
-    if (interactableID === undefined) {
-      return undefined;
-    }
-    const area = this._interactables.find(eachArea => eachArea.id === interactableID);
-    return area instanceof ConversationArea ? area : undefined;
-  }
-
   /**
-   * Builds the message the server will actually store and forward, from a message received from a client.
+   * Builds the message the server will actually store and forward, from one a client sent.
    *
    * The sender's identity and the time come from the server, never the client:
-   *  - author is the sender's userName from their session
-   *  - dateCreated is the moment the server received the message
-   * Only body, sid, and interactableID are taken from the client (interactableID is validated by the
-   * caller). A new object is built so no other client-supplied properties are stored or forwarded.
+   *  - `author` is the sender's userName from their session
+   *  - `dateCreated` is the server clock when the message arrived
+   * Only `body`, `sid` and `interactableID` are taken from the client (`interactableID` is
+   * validated by the caller). A new object is built, so no other client-supplied properties
+   * are stored or forwarded, and the client's object is never modified.
    *
    * @param sender the player whose socket the message arrived on
-   * @param raw the message as received from the client
-   * @returns the stamped message, or undefined if the message is malformed (body is not a string)
+   * @param raw the message as the client sent it
+   * @returns the stamped message, or undefined if it is malformed (body is not a string)
    */
   private _stampChatMessage(sender: Player, raw: ChatMessage): ChatMessage | undefined {
     if (!raw || typeof raw.body !== 'string') {
@@ -484,18 +580,26 @@ export default class Town {
       author: sender.userName,
       sid: typeof raw.sid === 'string' && raw.sid.length > 0 ? raw.sid : nanoid(),
       body: raw.body,
-      dateCreated: new Date(),
+      dateCreated: new Date(this._clock()),
       interactableID: typeof raw.interactableID === 'string' ? raw.interactableID : undefined,
     };
   }
 
   /**
-   * Whether a player is physically present in a conversation area right now: they must be one of the
-   * area's occupants AND their server-tracked location must point at that area. Both are maintained
-   * by the server from movement updates; requiring both guards against either drifting out of sync.
+   * Whether a player is physically in a conversation area right now: they must be one of its
+   * occupants AND their server-tracked location must point at it. The server maintains both
+   * from movement updates; requiring both guards against either one drifting out of sync.
    */
   private _isPhysicallyIn(player: Player, area: ConversationArea): boolean {
     return area.occupants.includes(player) && player.location.interactableID === area.id;
+  }
+
+  private _findConversationArea(interactableID: string | undefined): ConversationArea | undefined {
+    if (interactableID === undefined) {
+      return undefined;
+    }
+    const area = this._interactables.find(eachArea => eachArea.id === interactableID);
+    return area instanceof ConversationArea ? area : undefined;
   }
 
   /**

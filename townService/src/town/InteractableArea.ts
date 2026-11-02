@@ -32,7 +32,7 @@ export default abstract class InteractableArea {
   protected _occupants: Player[] = [];
 
   /* An emitter that can be used to broadcast messages to all players in this town */
-  protected _townEmitter: TownEmitter;
+  private _townEmitter: TownEmitter;
 
   public get id() {
     return this._id;
