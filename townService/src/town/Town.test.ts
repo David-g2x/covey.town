@@ -20,6 +20,7 @@ import {
   ViewingArea as ViewingAreaModel,
 } from '../types/CoveyTownSocket';
 import ConversationArea from './ConversationArea';
+import { StampedChatMessage } from './ConversationChatBuffer';
 import Town from './Town';
 
 const mockTwilioVideo = mockDeep<TwilioVideo>();
@@ -991,6 +992,250 @@ describe('Town', () => {
       expect(townEmitter.emit).toBeCalledWith('townSettingsUpdated', {
         isPubliclyListed: expected,
       });
+    });
+  });
+  describe('conversationChatBuffer lifecycle', () => {
+    const bufferEmitter: DeepMockProxy<TownEmitter> = mockDeep<TownEmitter>();
+    let bufferTown: Town;
+    let clockTime: number;
+    let alice: MockedPlayer;
+    let bob: MockedPlayer;
+    let alicePlayer: Player;
+    let bobPlayer: Player;
+    const insideName1 = { x: 45, y: 122 };
+    const insideName3 = { x: 200, y: 600 };
+    const outsideAreas = { x: -1, y: -1 };
+
+    /** The areas the town announced it had cleared the chat of, in order */
+    function clearedAreas(): string[] {
+      return bufferEmitter.emit.mock.calls
+        .filter(eachCall => eachCall[0] === 'conversationAreaChatCleared')
+        .map(eachCall => eachCall[1] as string);
+    }
+
+    async function addPlayerTo(targetTown: Town): Promise<[MockedPlayer, Player]> {
+      const mocked = mockPlayer(targetTown.townID);
+      const added = await targetTown.addPlayer(mocked.userName, mocked.socket);
+      mocked.player = added;
+      mocked.moveTo(outsideAreas.x, outsideAreas.y);
+      return [mocked, added];
+    }
+
+    function startConversation(): void {
+      expect(
+        bufferTown.addConversationArea({
+          id: 'Name1',
+          topic: 'a topic',
+          occupants: [],
+          type: 'ConversationArea',
+        }),
+      ).toBe(true);
+    }
+
+    function addViewingArea(): void {
+      bufferTown.addViewingArea({
+        id: 'Name3',
+        isPlaying: true,
+        elapsedTimeSec: 0,
+        video: 'test',
+        occupants: [],
+        type: 'ViewingArea',
+      });
+    }
+
+    beforeEach(async () => {
+      mockReset(bufferEmitter);
+      clockTime = 1000;
+      bufferTown = new Town(nanoid(), false, nanoid(), bufferEmitter, undefined, () => clockTime);
+      bufferTown.initializeFromMap(testingMaps.twoConvOneViewing);
+      [alice, alicePlayer] = await addPlayerTo(bufferTown);
+      [bob, bobPlayer] = await addPlayerTo(bufferTown);
+    });
+
+    it('Starts a session when a topic is set, recording topicSetAt from the clock', () => {
+      alice.moveTo(insideName1.x, insideName1.y);
+      startConversation();
+      expect(bufferTown.conversationChatBuffer.hasSession('Name1')).toBe(true);
+      expect(bufferTown.conversationChatBuffer.topicSetAt('Name1')).toBe(1000);
+    });
+    it('Gives a player who was already inside an empty window: they missed nothing', () => {
+      alice.moveTo(insideName1.x, insideName1.y);
+      clockTime = 1500;
+      startConversation();
+
+      expect(bufferTown.conversationChatBuffer.getWindow('Name1', alicePlayer.id, 2000)).toEqual({
+        start: 1500,
+        end: 1500,
+        messages: [],
+      });
+    });
+    it('Records an entry time when a player walks in', () => {
+      alice.moveTo(insideName1.x, insideName1.y);
+      startConversation();
+      clockTime = 1800;
+      bob.moveTo(insideName1.x, insideName1.y);
+
+      expect(bufferTown.conversationChatBuffer.getWindow('Name1', bobPlayer.id, 2500)?.end).toBe(
+        1800,
+      );
+    });
+    it('Records an exit, so a later window runs to now instead of the entry time', () => {
+      alice.moveTo(insideName1.x, insideName1.y);
+      startConversation();
+      clockTime = 1800;
+      bob.moveTo(insideName1.x, insideName1.y);
+      bob.moveTo(outsideAreas.x, outsideAreas.y);
+
+      expect(bufferTown.conversationChatBuffer.getWindow('Name1', bobPlayer.id, 2500)?.end).toBe(
+        2500,
+      );
+    });
+    it('Keeps the latest entry when a player re-enters', () => {
+      alice.moveTo(insideName1.x, insideName1.y);
+      startConversation();
+      clockTime = 1200;
+      bob.moveTo(insideName1.x, insideName1.y);
+      bob.moveTo(outsideAreas.x, outsideAreas.y);
+      clockTime = 1900;
+      bob.moveTo(insideName1.x, insideName1.y);
+
+      expect(bufferTown.conversationChatBuffer.getWindow('Name1', bobPlayer.id, 2500)?.end).toBe(
+        1900,
+      );
+    });
+    it('Clears the area and announces it exactly once when the last player leaves', () => {
+      alice.moveTo(insideName1.x, insideName1.y);
+      startConversation();
+      bob.moveTo(insideName1.x, insideName1.y);
+
+      bob.moveTo(outsideAreas.x, outsideAreas.y);
+      expect(bufferTown.conversationChatBuffer.hasSession('Name1')).toBe(true);
+      expect(clearedAreas()).toEqual([]);
+
+      alice.moveTo(outsideAreas.x, outsideAreas.y);
+      expect(bufferTown.conversationChatBuffer.hasSession('Name1')).toBe(false);
+      expect(clearedAreas()).toEqual(['Name1']);
+    });
+    it('Clears the area when the last player disconnects rather than walking out', () => {
+      alice.moveTo(insideName1.x, insideName1.y);
+      startConversation();
+      getEventListener(alice.socket, 'disconnect')('unknown');
+
+      expect(bufferTown.conversationChatBuffer.hasSession('Name1')).toBe(false);
+      expect(clearedAreas()).toEqual(['Name1']);
+    });
+    it('Starts the next session empty, with no memory of the previous one', () => {
+      alice.moveTo(insideName1.x, insideName1.y);
+      startConversation();
+      expect(
+        bufferTown.captureStampedMessage('Name1', {
+          author: alice.userName,
+          playerID: alicePlayer.id,
+          body: 'from the first session',
+          timestamp: 1100,
+        }),
+      ).toBe(true);
+      expect(bufferTown.conversationChatBuffer.messageCount('Name1')).toBe(1);
+
+      alice.moveTo(outsideAreas.x, outsideAreas.y);
+      clockTime = 3000;
+      alice.moveTo(insideName1.x, insideName1.y);
+      startConversation();
+
+      expect(bufferTown.conversationChatBuffer.topicSetAt('Name1')).toBe(3000);
+      expect(bufferTown.conversationChatBuffer.messageCount('Name1')).toBe(0);
+    });
+    it('Does not start a session for a viewing area', () => {
+      // Alice has to be standing in the bounds *before* the area is added: addPlayersWithinBounds
+      // is the only way into an area that has no occupants, because _updatePlayerLocation admits
+      // a player only to an area that is already isActive.
+      alice.moveTo(insideName3.x, insideName3.y);
+      addViewingArea();
+      expect(bufferTown.getInteractable('Name3').occupantsByID).toContain(alicePlayer.id);
+
+      expect(bufferTown.conversationChatBuffer.hasSession('Name3')).toBe(false);
+    });
+    it('Does not announce a clear when a viewing area empties', () => {
+      alice.moveTo(insideName3.x, insideName3.y);
+      addViewingArea();
+      expect(bufferTown.getInteractable('Name3').occupantsByID).toContain(alicePlayer.id);
+
+      alice.moveTo(outsideAreas.x, outsideAreas.y);
+      expect(bufferTown.getInteractable('Name3').occupantsByID).toEqual([]);
+      expect(clearedAreas()).toEqual([]);
+    });
+    describe('captureStampedMessage', () => {
+      function stamped(body: string, at = 1100): StampedChatMessage {
+        return { author: alice.userName, playerID: alicePlayer.id, body, timestamp: at };
+      }
+
+      it('Keeps a message for an area with a live session, and puts it in the window', () => {
+        alice.moveTo(insideName1.x, insideName1.y);
+        startConversation();
+
+        expect(bufferTown.captureStampedMessage('Name1', stamped('kept'))).toBe(true);
+        expect(bufferTown.conversationChatBuffer.messageCount('Name1')).toBe(1);
+        expect(
+          bufferTown.conversationChatBuffer
+            .getWindow('Name1', bobPlayer.id, 2000)
+            ?.messages.map(eachMessage => eachMessage.body),
+        ).toEqual(['kept']);
+      });
+      it.each([
+        ['a conversation area whose topic was never set', 'Name2'],
+        ['a viewing area', 'Name3'],
+        ['an area that does not exist', 'No Such Area'],
+      ])('Drops a message for %s, without throwing', (_name, areaID) => {
+        alice.moveTo(insideName1.x, insideName1.y);
+        startConversation();
+
+        expect(bufferTown.captureStampedMessage(areaID, stamped('dropped'))).toBe(false);
+        expect(bufferTown.conversationChatBuffer.messageCount(areaID)).toBe(0);
+      });
+      it('Drops a message for an area whose session was cleared when it emptied', () => {
+        alice.moveTo(insideName1.x, insideName1.y);
+        startConversation();
+        alice.moveTo(outsideAreas.x, outsideAreas.y);
+        expect(bufferTown.conversationChatBuffer.hasSession('Name1')).toBe(false);
+
+        expect(bufferTown.captureStampedMessage('Name1', stamped('too late'))).toBe(false);
+        expect(bufferTown.conversationChatBuffer.messageCount('Name1')).toBe(0);
+      });
+    });
+    it('Starts no session for a topic set on an empty area, which nobody can ever join', () => {
+      // addConversationArea succeeds here, but _updatePlayerLocation only admits players to an
+      // area that already has occupants, so this area stays empty and no exit would ever clear
+      // a session for it.
+      expect(
+        bufferTown.addConversationArea({
+          id: 'Name2',
+          topic: 'nobody is here',
+          occupants: [],
+          type: 'ConversationArea',
+        }),
+      ).toBe(true);
+      expect(bufferTown.conversationChatBuffer.hasSession('Name2')).toBe(false);
+    });
+    it('Keeps two conversation areas independent', () => {
+      alice.moveTo(insideName1.x, insideName1.y);
+      bob.moveTo(700, 150); // inside "Name2"
+      startConversation();
+      clockTime = 1400;
+      expect(
+        bufferTown.addConversationArea({
+          id: 'Name2',
+          topic: 'another topic',
+          occupants: [],
+          type: 'ConversationArea',
+        }),
+      ).toBe(true);
+
+      expect(bufferTown.conversationChatBuffer.topicSetAt('Name1')).toBe(1000);
+      expect(bufferTown.conversationChatBuffer.topicSetAt('Name2')).toBe(1400);
+
+      alice.moveTo(outsideAreas.x, outsideAreas.y);
+      expect(clearedAreas()).toEqual(['Name1']);
+      expect(bufferTown.conversationChatBuffer.hasSession('Name2')).toBe(true);
     });
   });
 });
