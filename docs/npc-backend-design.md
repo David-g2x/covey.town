@@ -42,8 +42,9 @@ User Story 1: the town owner sets up an "AI Town Guide" when creating a town.
 - **Creating:** the NPC config goes in the `POST /towns` body (`TownCreateParams.npcConfig`)
   **with no password**. The update password is only generated inside the `Town`
   constructor, so the person creating the town is its owner by definition.
-- **Editing:** `PATCH /towns/{townID}/npc`, protected by `X-CoveyTown-Password` and the same
-  `passwordMatches` check. Implemented in Task 2.5, see below.
+- **Set at creation only:** the final plan does not let the owner edit the guide after the
+  town exists, so there is no edit-after-creation route. The config is written once, by the
+  `Town` constructor.
 - **Not in `TownSettingsUpdate`:** the `Town` setters for `friendlyName` and
   `isPubliclyListed` broadcast each change to every client through `townSettingsUpdated`, so
   anything added there would reach every player.
@@ -334,7 +335,7 @@ Each player can make **1 catch-up request every 30 s**. A request inside that wi
 2. **"Tic Tac Toe 2" map bug:** should the map object be fixed (changed to `GameArea`) or
    excluded? As a `ConversationArea` it can show up in the catch-up list. See Task 1.5.
 
-## Task 2.5: Storing and editing the NPC config
+## Task 2.5: Storing the NPC config
 
 ### Where the config lives
 
@@ -344,8 +345,9 @@ Each player can make **1 catch-up request every 30 s**. A request inside that wi
 - A field that is **absent or explicitly `undefined`** keeps the base value. tsoa does not
   strip `undefined` properties, so a plain spread would let `{ name: undefined }` erase a name.
 - `Town` resolves its config in the constructor (`resolveNpcConfig(npcConfig)`, so the
-  defaults apply) and keeps it in `_npcConfig`. The `npcConfig` getter returns a **copy**, so
-  a caller cannot reach in and change a town's stored config.
+  defaults apply) and keeps it in `_npcConfig`. This is the only write: nothing changes
+  `_npcConfig` after the town is constructed. The `npcConfig` getter returns a **copy**, so a
+  caller cannot reach in and change a town's stored config.
 - Because the config hangs off the `Town`, `deleteTown` removes it with the town. There is no
   separate cleanup step; `TownsController.test.ts` has a regression test for this.
 
@@ -354,15 +356,10 @@ Each player can make **1 catch-up request every 30 s**. A request inside that wi
 | Route | Auth | Body | Merged over |
 | --- | --- | --- | --- |
 | `POST /towns` | none (creator is the owner) | `TownCreateParams.npcConfig?` | the defaults |
-| `PATCH /towns/{townID}/npc` | `X-CoveyTown-Password` | `NpcConfigInput` | the town's **current** config |
 
-`TownsStore.updateTownNpcConfig(townID, password, npcConfig)` does the password check through
-the same `passwordMatches` helper as `updateTown`/`deleteTown`, so `MASTER_TOWN_PASSWORD`
-works here too. It returns `false` for an unknown town or a bad password, and the controller
-turns that into an `InvalidParametersError`, which is now a **400**.
-
-Note that `passwordMatches` is a module-private function in `TownsStore.ts`, not a method on
-the class: the password check stays inside the store, and the controller only sees a boolean.
+That is the only route that touches the guide. The owner sets it when the town is created and
+cannot change it afterwards, so there is no `PATCH /towns/{townID}/npc` and no password check
+of its own. `TownsStore.createTown` passes `npcConfig` straight to the `Town` constructor.
 
 ### Still server-side only
 

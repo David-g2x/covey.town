@@ -139,29 +139,6 @@ export default class TownsStore {
   }
 
   /**
-   * Updates the AI Town Guide configuration of an existing town. Validates that the provided
-   * password is valid, accepting the master password like every other owner-only route.
-   *
-   * Requested changes are merged over the town's current configuration, not over the defaults.
-   * @param townID
-   * @param townUpdatePassword
-   * @param npcConfig the requested changes; absent fields keep their current value
-   * @returns true upon success, or false if there is no such town or the password is wrong
-   */
-  updateTownNpcConfig(
-    townID: string,
-    townUpdatePassword: string,
-    npcConfig: NpcConfigInput,
-  ): boolean {
-    const existingTown = this.getTownByID(townID);
-    if (existingTown && passwordMatches(townUpdatePassword, existingTown.townUpdatePassword)) {
-      existingTown.updateNpcConfig(npcConfig);
-      return true;
-    }
-    return false;
-  }
-
-  /**
    * Deletes a given town from this towns store, destroying the town controller in the process.
    * Checks that the password is valid before deletion
    * @param townID

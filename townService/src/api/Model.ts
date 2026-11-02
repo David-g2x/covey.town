@@ -65,10 +65,9 @@ export interface TownCreateParams {
    * personality). Omitted fields, or the whole object, fall back to the default guide.
    *
    * No password is required: the town update password is only generated when the town is
-   * constructed, so whoever creates the town is its owner. Later edits will go through a
-   * separate owner-only endpoint (PATCH /towns/{townID}/npc) that checks X-CoveyTown-Password.
-   * This config is deliberately NOT part of TownSettingsUpdate, because those updates are
-   * broadcast to every client.
+   * constructed, so whoever creates the town is its owner. This is the only place the guide is
+   * configured; there is no edit-after-creation route. The config is deliberately NOT part of
+   * TownSettingsUpdate, because those updates are broadcast to every client.
    */
   npcConfig?: NpcConfigInput;
 }

@@ -223,9 +223,6 @@ describe('TownsController integration tests', () => {
       await controller.deleteTown(townID, townUpdatePassword);
 
       expect(TownsStore.getInstance().getTownByID(townID)).toBeUndefined();
-      await expect(
-        controller.updateTownNpcConfig(townID, townUpdatePassword, { name: 'Resurrected' }),
-      ).rejects.toThrowError();
     });
     it('Informs all players when a town is destroyed using the broadcast emitter and then disconnects them', async () => {
       const town = await createTownForTesting();
@@ -319,92 +316,6 @@ describe('TownsController integration tests', () => {
           }),
         ).rejects.toThrowError();
         expectTownListMatches(await controller.listTowns(), town);
-      });
-    });
-  });
-
-  describe('updateTownNpcConfig', () => {
-    it('Updates the guide when given the correct password', async () => {
-      const town = await createTownForTesting(undefined, false, { name: 'Before' });
-      await controller.updateTownNpcConfig(town.townID, town.townUpdatePassword, {
-        name: 'After',
-        appearance: 'cozy-guide-male',
-      });
-      expect(npcConfigOf(town.townID)).toEqual({
-        name: 'After',
-        appearance: 'cozy-guide-male',
-        personality: defaultNpcConfig.personality,
-      });
-    });
-    it('Merges over the current config, not the defaults', async () => {
-      const town = await createTownForTesting(undefined, false, {
-        name: 'Current',
-        appearance: 'tech-friend-male',
-        personality: 'curious-explorer',
-      });
-      await controller.updateTownNpcConfig(town.townID, town.townUpdatePassword, {
-        personality: 'calm-mentor',
-      });
-      expect(npcConfigOf(town.townID)).toEqual({
-        name: 'Current',
-        appearance: 'tech-friend-male',
-        personality: 'calm-mentor',
-      });
-    });
-    it('Accepts an empty body, leaving the config unchanged', async () => {
-      const town = await createTownForTesting(undefined, false, { name: 'Unchanged' });
-      const before = npcConfigOf(town.townID);
-      await controller.updateTownNpcConfig(town.townID, town.townUpdatePassword, {});
-      expect(npcConfigOf(town.townID)).toEqual(before);
-    });
-    it('Throws and changes nothing if the password is wrong', async () => {
-      const town = await createTownForTesting(undefined, false, { name: 'Protected' });
-      const before = npcConfigOf(town.townID);
-      await expect(
-        controller.updateTownNpcConfig(town.townID, nanoid(), { name: 'Hacked' }),
-      ).rejects.toThrowError();
-      expect(npcConfigOf(town.townID)).toEqual(before);
-    });
-    it('Throws and changes nothing if the password is missing', async () => {
-      const town = await createTownForTesting(undefined, false, { name: 'Protected' });
-      const before = npcConfigOf(town.townID);
-      await expect(
-        controller.updateTownNpcConfig(town.townID, '', { name: 'Hacked' }),
-      ).rejects.toThrowError();
-      expect(npcConfigOf(town.townID)).toEqual(before);
-    });
-    it('Throws if the townID does not exist', async () => {
-      const { townUpdatePassword } = await createTownForTesting();
-      await expect(
-        controller.updateTownNpcConfig(nanoid(), townUpdatePassword, { name: 'Nowhere' }),
-      ).rejects.toThrowError();
-    });
-    describe('MASTER_TOWN_PASSWORD', () => {
-      let originalMasterPassword: string | undefined;
-      beforeEach(() => {
-        originalMasterPassword = process.env.MASTER_TOWN_PASSWORD;
-      });
-      afterEach(() => {
-        if (originalMasterPassword === undefined) {
-          delete process.env.MASTER_TOWN_PASSWORD;
-        } else {
-          process.env.MASTER_TOWN_PASSWORD = originalMasterPassword;
-        }
-      });
-      it('Accepts the master password in place of the town update password', async () => {
-        const town = await createTownForTesting(undefined, false, { name: 'Before' });
-        const masterPassword = nanoid();
-        process.env.MASTER_TOWN_PASSWORD = masterPassword;
-        await controller.updateTownNpcConfig(town.townID, masterPassword, { name: 'After' });
-        expect(npcConfigOf(town.townID).name).toBe('After');
-      });
-      it('Still rejects a wrong password when a master password is set', async () => {
-        const town = await createTownForTesting(undefined, false, { name: 'Before' });
-        process.env.MASTER_TOWN_PASSWORD = nanoid();
-        await expect(
-          controller.updateTownNpcConfig(town.townID, nanoid(), { name: 'Hacked' }),
-        ).rejects.toThrowError();
-        expect(npcConfigOf(town.townID).name).toBe('Before');
       });
     });
   });

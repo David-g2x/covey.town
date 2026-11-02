@@ -128,21 +128,6 @@ export default class Town {
   }
 
   /**
-   * Updates this town's AI Town Guide configuration, merging the requested changes over the
-   * town's current configuration rather than over the defaults.
-   *
-   * Deliberately does not broadcast: publishing the public `NpcModel` to clients is handled
-   * separately.
-   *
-   * @param npcConfig the requested changes; absent fields keep their current value
-   * @returns the town's new configuration
-   */
-  public updateNpcConfig(npcConfig: NpcConfigInput): NpcConfig {
-    this._npcConfig = resolveNpcConfig(npcConfig, this._npcConfig);
-    return this.npcConfig;
-  }
-
-  /**
    * Adds a player to this Covey Town, provisioning the necessary credentials for the
    * player, and returning them
    *
