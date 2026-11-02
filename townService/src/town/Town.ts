@@ -13,6 +13,7 @@ import {
   Interactable,
   InteractableCommand,
   InteractableCommandBase,
+  InteractableID,
   PlayerLocation,
   ServerToClientEvents,
   SocketData,
@@ -20,7 +21,10 @@ import {
 } from '../types/CoveyTownSocket';
 import { logError } from '../Utils';
 import ConversationArea from './ConversationArea';
-import ConversationChatBuffer from './ConversationChatBuffer';
+import ConversationChatBuffer, {
+  ConversationChatBufferView,
+  StampedChatMessage,
+} from './ConversationChatBuffer';
 import GameAreaFactory from './games/GameAreaFactory';
 import InteractableArea from './InteractableArea';
 import ViewingArea from './ViewingArea';
@@ -101,12 +105,34 @@ export default class Town {
   /**
    * Per-area text chat history, used to build catch-up summaries.
    *
-   * Nothing writes messages into it yet: capture belongs to Task 2.10 (#25), which stamps a
-   * message's author and time on the server. Client-supplied `chatMessage` payloads are not
-   * captured, because their author and timestamp can be faked.
+   * Read-only: the session lifecycle is driven from this town's interactable entry and exit
+   * paths, so `startSession`, `clear`, `recordEntry` and `recordExit` are not reachable from
+   * outside. Messages go in through `captureStampedMessage`.
    */
-  get conversationChatBuffer(): ConversationChatBuffer {
+  get conversationChatBuffer(): ConversationChatBufferView {
     return this._conversationChatBuffer;
+  }
+
+  /**
+   * Records a message the **server** stamped against its conversation area, if that area has a
+   * live chat session.
+   *
+   * Task 2.10 (#25) calls this from the `chatMessage` socket handler, so it never throws: a
+   * message can legitimately arrive for an area with no session (a conversation area whose
+   * topic was never set, a viewing or game area, or an area that emptied and was cleared
+   * between the client sending and the server receiving), and socket.io does not catch an
+   * exception thrown inside a handler.
+   *
+   * @param areaID the area the message was sent in
+   * @param message a message whose author and timestamp the server set; never a client payload
+   * @returns true if the message was kept, false if it was dropped for having no session
+   */
+  public captureStampedMessage(areaID: InteractableID, message: StampedChatMessage): boolean {
+    if (!this._conversationChatBuffer.hasSession(areaID)) {
+      return false;
+    }
+    this._conversationChatBuffer.captureMessage(areaID, message);
+    return true;
   }
 
   constructor(

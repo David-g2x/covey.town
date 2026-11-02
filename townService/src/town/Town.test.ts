@@ -20,6 +20,7 @@ import {
   ViewingArea as ViewingAreaModel,
 } from '../types/CoveyTownSocket';
 import ConversationArea from './ConversationArea';
+import { StampedChatMessage } from './ConversationChatBuffer';
 import Town from './Town';
 
 const mockTwilioVideo = mockDeep<TwilioVideo>();
@@ -1006,12 +1007,14 @@ describe('Town', () => {
     it('Starts the next session empty, with no memory of the previous one', () => {
       alice.moveTo(insideName1.x, insideName1.y);
       startConversation();
-      bufferTown.conversationChatBuffer.captureMessage('Name1', {
-        author: alice.userName,
-        playerID: alicePlayer.id,
-        body: 'from the first session',
-        timestamp: 1100,
-      });
+      expect(
+        bufferTown.captureStampedMessage('Name1', {
+          author: alice.userName,
+          playerID: alicePlayer.id,
+          body: 'from the first session',
+          timestamp: 1100,
+        }),
+      ).toBe(true);
       expect(bufferTown.conversationChatBuffer.messageCount('Name1')).toBe(1);
 
       alice.moveTo(outsideAreas.x, outsideAreas.y);
@@ -1040,6 +1043,44 @@ describe('Town', () => {
       alice.moveTo(outsideAreas.x, outsideAreas.y);
       expect(bufferTown.getInteractable('Name3').occupantsByID).toEqual([]);
       expect(clearedAreas()).toEqual([]);
+    });
+    describe('captureStampedMessage', () => {
+      function stamped(body: string, at = 1100): StampedChatMessage {
+        return { author: alice.userName, playerID: alicePlayer.id, body, timestamp: at };
+      }
+
+      it('Keeps a message for an area with a live session, and puts it in the window', () => {
+        alice.moveTo(insideName1.x, insideName1.y);
+        startConversation();
+
+        expect(bufferTown.captureStampedMessage('Name1', stamped('kept'))).toBe(true);
+        expect(bufferTown.conversationChatBuffer.messageCount('Name1')).toBe(1);
+        expect(
+          bufferTown.conversationChatBuffer
+            .getWindow('Name1', bobPlayer.id, 2000)
+            ?.messages.map(eachMessage => eachMessage.body),
+        ).toEqual(['kept']);
+      });
+      it.each([
+        ['a conversation area whose topic was never set', 'Name2'],
+        ['a viewing area', 'Name3'],
+        ['an area that does not exist', 'No Such Area'],
+      ])('Drops a message for %s, without throwing', (_name, areaID) => {
+        alice.moveTo(insideName1.x, insideName1.y);
+        startConversation();
+
+        expect(bufferTown.captureStampedMessage(areaID, stamped('dropped'))).toBe(false);
+        expect(bufferTown.conversationChatBuffer.messageCount(areaID)).toBe(0);
+      });
+      it('Drops a message for an area whose session was cleared when it emptied', () => {
+        alice.moveTo(insideName1.x, insideName1.y);
+        startConversation();
+        alice.moveTo(outsideAreas.x, outsideAreas.y);
+        expect(bufferTown.conversationChatBuffer.hasSession('Name1')).toBe(false);
+
+        expect(bufferTown.captureStampedMessage('Name1', stamped('too late'))).toBe(false);
+        expect(bufferTown.conversationChatBuffer.messageCount('Name1')).toBe(0);
+      });
     });
     it('Starts no session for a topic set on an empty area, which nobody can ever join', () => {
       // addConversationArea succeeds here, but _updatePlayerLocation only admits players to an

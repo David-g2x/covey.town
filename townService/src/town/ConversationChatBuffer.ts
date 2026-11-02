@@ -30,8 +30,25 @@ export interface CatchUpWindow {
   start: number;
   /** The earlier of the player's entry time and now */
   end: number;
-  /** Messages within [start, end], oldest first */
-  messages: StampedChatMessage[];
+  /**
+   * Messages within [start, end], oldest first. Shallow copies, so a caller that edits one
+   * does not change the area's stored history or what a later `getWindow` returns.
+   */
+  messages: ReadonlyArray<Readonly<StampedChatMessage>>;
+}
+
+/**
+ * The read-only face of a `ConversationChatBuffer`: what a caller outside `Town` may do.
+ *
+ * `startSession`, `clear`, `recordEntry`, `recordExit` and `captureMessage` are deliberately
+ * absent. The session lifecycle belongs to `Town`, which drives it from the interactable
+ * entry/exit paths, and messages go in through `Town.captureStampedMessage`.
+ */
+export interface ConversationChatBufferView {
+  hasSession(areaID: InteractableID): boolean;
+  getWindow(areaID: InteractableID, playerID: PlayerID, now?: number): CatchUpWindow | undefined;
+  topicSetAt(areaID: InteractableID): number | undefined;
+  messageCount(areaID: InteractableID): number;
 }
 
 /** One conversation area's live session: from the topic being set until the area empties */
@@ -53,7 +70,7 @@ interface AreaSession {
  * A session starts when a conversation area's topic is set and ends when the last occupant
  * leaves, at which point the history is deleted and the next session starts empty.
  */
-export default class ConversationChatBuffer {
+export default class ConversationChatBuffer implements ConversationChatBufferView {
   private readonly _sessions: Map<InteractableID, AreaSession> = new Map();
 
   private readonly _clock: () => number;
@@ -153,13 +170,16 @@ export default class ConversationChatBuffer {
     return {
       start,
       end,
-      messages: session.messages.filter(
-        eachMessage => eachMessage.timestamp >= start && eachMessage.timestamp <= end,
-      ),
+      messages: session.messages
+        .filter(eachMessage => eachMessage.timestamp >= start && eachMessage.timestamp <= end)
+        .map(eachMessage => ({ ...eachMessage })),
     };
   }
 
-  /** @returns how many messages the area has held since its topic was set, 0 if no session */
+  /**
+   * @returns how many messages are currently kept for the area (at most
+   *          `MAX_MESSAGES_PER_AREA`), 0 if no session
+   */
   public messageCount(areaID: InteractableID): number {
     return this._sessions.get(areaID)?.messages.length ?? 0;
   }

@@ -164,7 +164,7 @@ There are no rooms. The `Objects` layer contains:
 
 The map also has two transporters ("Stairs to basement" / "Stairs Up"), a spawn point and
 two unnamed objects. The only hint of rooms is in the area names ("Foyer…", "Basement…"), so
-`ActivityLocation.zone` needs an explicit area-to-room config (Task 2.5).
+`ActivityLocation.zone` needs an explicit area-to-room config (Task 2.7 (#22)).
 
 **Map bug: "Tic Tac Toe 2"** is created as a conversation area, so it can never host a game.
 Once someone sets a topic there, it shows up in recommendations as a conversation called
@@ -242,9 +242,9 @@ All of the earlier findings were confirmed:
 - **`ChatMessage.author` is set by the client** (`TextConversation` uses its own
   `userName`), and the server stores it unchanged, so it can be spoofed. The same goes for
   `dateCreated` and `sid`. The server needs to stamp the author **and the time** itself
-  (Task 2.6); otherwise attribution and the summary window can't be trusted.
+  (Task 2.10 (#25)); otherwise attribution and the summary window can't be trusted.
 - **The 200 cap applies to the whole town**, so in a busy town a quiet area's history gets
-  pushed out by other areas. Task 2.5 needs a separate buffer per area.
+  pushed out by other areas. Task 2.8 (#23) needs a separate buffer per area.
 - **Nothing records when a topic was set.** `Town.addConversationArea` only assigns
   `area.topic`. `topicSetAt` (and each player's entry time into the area) need to be tracked
   on the server.
@@ -302,7 +302,7 @@ POST /towns/{townID}/npcs/{npcID}/catchUp  body CatchUpRequest -> CatchUpRespons
 Both routes require:
 - a valid `X-Session-Token` (the player must be in the town);
 - the player to be **within 3 tiles of the NPC**;
-- the area to be **in the NPC's room** (using the area-to-room config from Task 2.5).
+- the area to be **in the NPC's room** (using the area-to-room config from Task 2.7 (#22)).
 
 ### Status to Story 3 conditions of satisfaction
 
@@ -381,20 +381,30 @@ session there could never be cleared by an exit.
 | a player leaves an area (`_updatePlayerLocation`, `_removePlayerFromInteractable`) | `recordExit` |
 | the last occupant leaves | `clear`, then emit `conversationAreaChatCleared(areaID)` once |
 
-**Message capture is deliberately not wired.** `captureMessage(areaID, stampedMessage)` takes a
-`StampedChatMessage` — `{ author, playerID, body, timestamp }` — whose `author` and `timestamp`
-the **server** set. Task 2.10 (#25) is its only intended caller. The existing `chatMessage`
-socket payload must never be passed in: its author and time come from the client and can be
-faked. `captureMessage` throws for an area with no session, which covers an unknown area ID and
-any area that is not a conversation area.
+**Message capture is deliberately not wired.** Task 2.10 (#25) calls
+`town.captureStampedMessage(areaID, stampedMessage)` with a `StampedChatMessage` —
+`{ author, playerID, body, timestamp }` — whose `author` and `timestamp` the **server** set.
+The existing `chatMessage` socket payload must never be passed in: its author and time come
+from the client and can be faked.
 
-**Callers must check `hasSession(areaID)` first, or catch the error.** #25 calls
-`captureMessage` from the `chatMessage` socket handler, and socket.io does not catch exceptions
-thrown inside a handler: an unhandled throw there becomes an `uncaughtException` and takes the
-whole town service down. A message can legitimately arrive for an area with no session — a
-conversation area whose topic was never set, a viewing or game area, or an area that emptied
-and was cleared between the client sending and the server receiving — so this is an expected
-case to handle, not a bug to let crash.
+**`captureStampedMessage` never throws; it returns `false` instead.** #25 calls it from the
+`chatMessage` socket handler, and socket.io does not catch exceptions thrown inside a handler:
+an unhandled throw there becomes an `uncaughtException` and takes the whole town service down.
+A message can legitimately arrive for an area with no session — a conversation area whose
+topic was never set, a viewing or game area, or an area that emptied and was cleared between
+the client sending and the server receiving — so `Town` checks `hasSession` and drops the
+message, rather than letting the buffer's own `captureMessage` throw. #25 does not need its
+own guard or try/catch, and should not call the buffer directly.
+
+### The buffer is read-only from outside `Town`
+
+`Town.conversationChatBuffer` is typed as `ConversationChatBufferView`, which exposes only
+`hasSession`, `getWindow`, `topicSetAt` and `messageCount`. `startSession`, `clear`,
+`recordEntry`, `recordExit` and `captureMessage` are on the class but not on the view, so they
+cannot be reached from outside: the session lifecycle is driven only by the `Town` hooks in the
+table above, and messages only by `captureStampedMessage`. `getWindow` also returns shallow
+copies of its messages, so a caller cannot edit an area's stored history through the window it
+gets back.
 
 `Town`'s clock is injectable (an optional last constructor argument, defaulting to `Date.now`)
 so that these lifecycle tests are deterministic.

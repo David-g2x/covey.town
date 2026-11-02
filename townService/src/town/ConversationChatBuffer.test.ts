@@ -164,6 +164,15 @@ describe('ConversationChatBuffer', () => {
       expect(window?.end).toBe(100);
       expect(window?.messages).toEqual([]);
     });
+    it('Returns copies, so editing a returned message does not change a later window', () => {
+      const returned = buffer.getWindow(areaA, bob, 500)?.messages ?? [];
+      expect(returned).toHaveLength(2);
+      (returned[0] as StampedChatMessage).body = 'tampered';
+
+      expect(
+        buffer.getWindow(areaA, bob, 500)?.messages.map(eachMessage => eachMessage.body),
+      ).toEqual(['before Alice', 'after Alice']);
+    });
     it('Uses the clock when no now is given', () => {
       advanceTo(140);
       expect(buffer.getWindow(areaA, bob)?.end).toBe(140);
