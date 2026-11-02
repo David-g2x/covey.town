@@ -4,6 +4,9 @@ export const FALLBACK_MESSAGE = 'I lost my train of thought! Ask me again in a m
 // The server gives up on the LLM after 5 seconds without data and sends an error event, so this
 // only fires if the server itself stops responding
 export const DEFAULT_IDLE_TIMEOUT_MS = 10000;
+// Must match MAX_MESSAGES and MAX_MESSAGE_LENGTH in townService/src/llm/LLMRouter.ts
+export const MAX_MESSAGES = 20;
+export const MAX_MESSAGE_LENGTH = 2000;
 
 export type NpcChatMessage = {
   role: 'user' | 'assistant';
@@ -56,8 +59,26 @@ export function parseServerEvent(rawEvent: string): ServerEvent | undefined {
 }
 
 /**
+ * Fits the conversation to the server's limits: keeps the most recent MAX_MESSAGES, starting from
+ * a player message, and cuts NPC replies to MAX_MESSAGE_LENGTH. Player messages are not cut, so the
+ * chat window must keep them within MAX_MESSAGE_LENGTH.
+ */
+export function recentMessages(messages: NpcChatMessage[]): NpcChatMessage[] {
+  const recent = messages
+    .slice(-MAX_MESSAGES)
+    .map(message =>
+      message.role === 'assistant'
+        ? { ...message, content: message.content.slice(0, MAX_MESSAGE_LENGTH) }
+        : message,
+    );
+  const firstUser = recent.findIndex(message => message.role === 'user');
+  return firstUser === -1 ? [] : recent.slice(firstUser);
+}
+
+/**
  * Sends the conversation so far to the NPC (POST /llm/stream) and streams its reply through the
- * callbacks. The conversation must start and end with a player ('user') message.
+ * callbacks. The conversation must start and end with a player ('user') message, and only what
+ * recentMessages keeps is sent.
  *
  * Resolves once the reply has finished, failed or been cancelled; it never rejects. Failures are
  * reported once through onError with a message that can be shown to the player, and cancelling
@@ -103,7 +124,7 @@ export async function streamNpcReply(
     const response = await fetchFn(`${baseUrl}/llm/stream`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Session-Token': player.sessionToken },
-      body: JSON.stringify({ townID: player.townID, messages }),
+      body: JSON.stringify({ townID: player.townID, messages: recentMessages(messages) }),
       signal: abortController.signal,
     });
     if (!response.ok || !response.body) {

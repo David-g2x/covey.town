@@ -1,8 +1,10 @@
 import { TextDecoder as NodeTextDecoder, TextEncoder as NodeTextEncoder } from 'util';
 import {
   FALLBACK_MESSAGE,
+  MAX_MESSAGE_LENGTH,
   NpcChatMessage,
   parseServerEvent,
+  recentMessages,
   streamNpcReply,
 } from './NpcChatClient';
 
@@ -53,6 +55,14 @@ function callbacks() {
   return { onToken: jest.fn(), onDone: jest.fn(), onError: jest.fn() };
 }
 
+/** Creates a conversation of the given length that takes turns, starting with the player */
+function conversation(length: number): NpcChatMessage[] {
+  return Array.from({ length }, (_value, index) => ({
+    role: index % 2 === 0 ? 'user' : 'assistant',
+    content: `message ${index}`,
+  }));
+}
+
 describe('parseServerEvent', () => {
   it('parses the event name and JSON data', () => {
     expect(parseServerEvent('event: token\ndata: {"token":"Hi"}')).toEqual({
@@ -70,7 +80,52 @@ describe('parseServerEvent', () => {
   });
 });
 
+describe('recentMessages', () => {
+  it('leaves a conversation within the limit unchanged', () => {
+    const messages = conversation(19);
+    expect(recentMessages(messages)).toEqual(messages);
+  });
+
+  it('keeps the most recent messages, starting from a player message', () => {
+    const messages = conversation(21);
+    const recent = recentMessages(messages);
+
+    expect(recent).toEqual(messages.slice(2));
+    expect(recent[0].role).toBe('user');
+  });
+
+  it('cuts long NPC replies to the maximum length', () => {
+    const [question, , followUp] = conversation(3);
+    const reply: NpcChatMessage = {
+      role: 'assistant',
+      content: 'a'.repeat(MAX_MESSAGE_LENGTH + 1),
+    };
+
+    expect(recentMessages([question, reply, followUp])).toEqual([
+      question,
+      { role: 'assistant', content: 'a'.repeat(MAX_MESSAGE_LENGTH) },
+      followUp,
+    ]);
+  });
+
+  it('does not cut long player messages', () => {
+    const messages: NpcChatMessage[] = [
+      { role: 'user', content: 'a'.repeat(MAX_MESSAGE_LENGTH + 1) },
+    ];
+    expect(recentMessages(messages)).toEqual(messages);
+  });
+});
+
 describe('streamNpcReply', () => {
+  it('sends only the messages the server accepts', async () => {
+    const messages = conversation(21);
+    const fetchFn = mockFetch([sse('done', {})]);
+    await streamNpcReply(player, messages, callbacks(), { baseUrl: BASE_URL, fetchFn });
+
+    const init = fetchFn.mock.calls[0][1];
+    expect(JSON.parse(init?.body as string).messages).toEqual(messages.slice(2));
+  });
+
   it('sends the conversation, town ID and session token to /llm/stream', async () => {
     const fetchFn = mockFetch([sse('done', {})]);
     await streamNpcReply(player, MESSAGES, callbacks(), { baseUrl: BASE_URL, fetchFn });
