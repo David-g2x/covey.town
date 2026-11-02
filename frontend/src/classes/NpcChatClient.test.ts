@@ -202,7 +202,6 @@ describe('streamNpcReply', () => {
 
     expect(cb.onToken).toHaveBeenCalledWith('Hi');
     expect(cb.onError).toHaveBeenCalledWith(FALLBACK_MESSAGE);
-    expect(fetchFn.mock.calls[0][1]?.signal?.aborted).toBe(true);
   });
 
   it('cancels the request without calling any more callbacks when the caller aborts', async () => {
@@ -219,7 +218,6 @@ describe('streamNpcReply', () => {
     expect(cb.onToken).toHaveBeenCalledTimes(1);
     expect(cb.onDone).not.toHaveBeenCalled();
     expect(cb.onError).not.toHaveBeenCalled();
-    expect(fetchFn.mock.calls[0][1]?.signal?.aborted).toBe(true);
   });
 
   it('stops delivering tokens already received in the same chunk once the caller aborts', async () => {

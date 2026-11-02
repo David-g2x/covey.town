@@ -1,5 +1,6 @@
 import assert from 'assert';
 
+// Must match FALLBACK_MESSAGE in townService/src/llm/LLMRouter.ts
 export const FALLBACK_MESSAGE = 'I lost my train of thought! Ask me again in a moment.';
 // The server gives up on the LLM after 5 seconds without data and sends an error event, so this
 // only fires if the server itself stops responding
@@ -80,9 +81,10 @@ export function recentMessages(messages: NpcChatMessage[]): NpcChatMessage[] {
  * callbacks. The conversation must start and end with a player ('user') message, and only what
  * recentMessages keeps is sent.
  *
- * Resolves once the reply has finished, failed or been cancelled; it never rejects. Failures are
- * reported once through onError with a message that can be shown to the player, and cancelling
- * through the signal calls no callbacks.
+ * Resolves once the reply has finished, failed or been cancelled. Failures are reported through
+ * onError with a message that can be shown to the player, and cancelling through the signal calls
+ * no callbacks. It only rejects if the service URL is missing or onError throws, so onError must
+ * not throw.
  *
  * The townID and session token let the server check that the player is in the town. The server
  * does not use the townID to load this town's NPC yet, so every town gets the same NPC.
