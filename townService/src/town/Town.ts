@@ -13,6 +13,8 @@ import {
   Interactable,
   InteractableCommand,
   InteractableCommandBase,
+  NpcConfig,
+  NpcConfigInput,
   PlayerLocation,
   ServerToClientEvents,
   SocketData,
@@ -22,6 +24,7 @@ import { logError } from '../Utils';
 import ConversationArea from './ConversationArea';
 import GameAreaFactory from './games/GameAreaFactory';
 import InteractableArea from './InteractableArea';
+import { resolveNpcConfig } from './NpcConfig';
 import ViewingArea from './ViewingArea';
 
 /**
@@ -71,6 +74,16 @@ export default class Town {
     return this._interactables;
   }
 
+  /**
+   * This town's AI Town Guide configuration. Server-side only: clients receive the public
+   * `NpcModel` instead.
+   *
+   * @returns a copy, so that callers can not modify this town's stored configuration
+   */
+  get npcConfig(): NpcConfig {
+    return { ...this._npcConfig };
+  }
+
   /** The list of players currently in the town * */
   private _players: Player[] = [];
 
@@ -95,11 +108,15 @@ export default class Town {
 
   private _chatMessages: ChatMessage[] = [];
 
+  /** Resolved configuration of this town's AI Town Guide; never sent to clients as-is */
+  private _npcConfig: NpcConfig;
+
   constructor(
     friendlyName: string,
     isPubliclyListed: boolean,
     townID: string,
     broadcastEmitter: BroadcastOperator<ServerToClientEvents, SocketData>,
+    npcConfig?: NpcConfigInput,
   ) {
     this._townID = townID;
     this._capacity = 50;
@@ -107,6 +124,7 @@ export default class Town {
     this._isPubliclyListed = isPubliclyListed;
     this._friendlyName = friendlyName;
     this._broadcastEmitter = broadcastEmitter;
+    this._npcConfig = resolveNpcConfig(npcConfig);
   }
 
   /**
