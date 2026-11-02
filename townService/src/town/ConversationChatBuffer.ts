@@ -40,8 +40,9 @@ interface AreaSession {
   messages: StampedChatMessage[];
   /**
    * Entry time of each player currently in the area. A player who leaves and comes back keeps
-   * only their latest entry, so a catch-up summarises what they missed while they were away
-   * rather than replaying what they already saw.
+   * only their latest entry, so their window runs from topicSetAt to that re-entry: it includes
+   * what they missed while away, and also re-summarizes what they saw before leaving (the buffer
+   * does not track what a player has read).
    */
   entryTimes: Map<PlayerID, number>;
 }

@@ -362,7 +362,7 @@ keeps working.
 Starts when a conversation area's topic is set **and somebody is inside it**, ends when the
 last occupant leaves. It holds:
 
-| | |
+| Field | Meaning |
 | --- | --- |
 | `topicSetAt` | epoch ms, for `ActiveConversationAreaInfo.topicSetAt` |
 | `messages` | server-stamped messages, capped at `MAX_MESSAGES_PER_AREA` (500), oldest dropped first |
@@ -387,6 +387,14 @@ the **server** set. Task 2.10 (#25) is its only intended caller. The existing `c
 socket payload must never be passed in: its author and time come from the client and can be
 faked. `captureMessage` throws for an area with no session, which covers an unknown area ID and
 any area that is not a conversation area.
+
+**Callers must check `hasSession(areaID)` first, or catch the error.** #25 calls
+`captureMessage` from the `chatMessage` socket handler, and socket.io does not catch exceptions
+thrown inside a handler: an unhandled throw there becomes an `uncaughtException` and takes the
+whole town service down. A message can legitimately arrive for an area with no session — a
+conversation area whose topic was never set, a viewing or game area, or an area that emptied
+and was cleared between the client sending and the server receiving — so this is an expected
+case to handle, not a bug to let crash.
 
 `Town`'s clock is injectable (an optional last constructor argument, defaulting to `Date.now`)
 so that these lifecycle tests are deterministic.

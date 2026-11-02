@@ -1023,13 +1023,22 @@ describe('Town', () => {
       expect(bufferTown.conversationChatBuffer.messageCount('Name1')).toBe(0);
     });
     it('Does not start a session for a viewing area', () => {
+      // Alice has to be standing in the bounds *before* the area is added: addPlayersWithinBounds
+      // is the only way into an area that has no occupants, because _updatePlayerLocation admits
+      // a player only to an area that is already isActive.
+      alice.moveTo(insideName3.x, insideName3.y);
       addViewingArea();
+      expect(bufferTown.getInteractable('Name3').occupantsByID).toContain(alicePlayer.id);
+
       expect(bufferTown.conversationChatBuffer.hasSession('Name3')).toBe(false);
     });
     it('Does not announce a clear when a viewing area empties', () => {
-      addViewingArea();
       alice.moveTo(insideName3.x, insideName3.y);
+      addViewingArea();
+      expect(bufferTown.getInteractable('Name3').occupantsByID).toContain(alicePlayer.id);
+
       alice.moveTo(outsideAreas.x, outsideAreas.y);
+      expect(bufferTown.getInteractable('Name3').occupantsByID).toEqual([]);
       expect(clearedAreas()).toEqual([]);
     });
     it('Starts no session for a topic set on an empty area, which nobody can ever join', () => {

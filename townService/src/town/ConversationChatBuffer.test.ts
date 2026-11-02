@@ -171,7 +171,7 @@ describe('ConversationChatBuffer', () => {
   });
 
   describe('re-entry keeps the latest entry', () => {
-    it('Summarises only what was said while the player was away', () => {
+    it('Covers the whole session up to the latest re-entry, including what they already saw', () => {
       buffer.startSession(areaA, 100);
       buffer.recordEntry(areaA, alice, 110);
       buffer.captureMessage(areaA, message({ body: 'while Alice was here', timestamp: 120 }));
