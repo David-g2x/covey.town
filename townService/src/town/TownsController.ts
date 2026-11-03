@@ -60,6 +60,7 @@ export class TownsController extends Controller {
       request.friendlyName,
       request.isPubliclyListed,
       request.mapFile,
+      request.npcConfig,
     );
     return {
       townID,
@@ -219,7 +220,7 @@ export class TownsController extends Controller {
       friendlyName: town.friendlyName,
       isPubliclyListed: town.isPubliclyListed,
       interactables: town.interactables.map(eachInteractable => eachInteractable.toModel()),
-      npc: town.npc, //ensuring new players get current state of npc upon arrival
+      npc: town.npc, // Ensure joining players receive the latest configured NPC snapshot.
     });
   }
 }

@@ -103,6 +103,12 @@ export type TownEvents = {
    */
   chatMessage: (message: ChatMessage) => void;
   /**
+   * An event that indicates that a conversation area's session ended (its last occupant left), so any
+   * locally held chat history for that area should be discarded
+   * @param interactableID the ID of the conversation area whose chat was cleared
+   */
+  conversationAreaChatCleared: (interactableID: InteractableID) => void;
+  /**
    * An event that indicates that the 2D game is now paused. Pausing the game should, if nothing else,
    * release all key listeners, so that text entry is possible
    */
@@ -413,6 +419,13 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
      */
     this._socket.on('npcUpdated', npc => {
       this._npc = npc;
+    });
+
+    /**
+     * When a conversation area's session ends, forward the event so its chat channel can drop its history
+     */
+    this._socket.on('conversationAreaChatCleared', interactableID => {
+      this.emit('conversationAreaChatCleared', interactableID);
     });
 
     /**
@@ -852,6 +865,67 @@ export function useActiveConversationAreas(): ConversationAreaController[] {
     };
   }, [townController, setConversationAreas]);
   return conversationAreas;
+}
+
+/**
+ * A react hook to retrieve the conversation area that our player is currently in, if that area has a topic
+ * (i.e., an active conversation is happening there). Returns undefined otherwise.
+ *
+ * Membership is derived from each area's occupants list, which the townService manages: this matches the
+ * server's rule for who may send to, receive from, and read the history of a conversation area's chat.
+ *
+ * Note on event ordering, which the listeners below depend on:
+ *  - occupantsChange is emitted BEFORE the controller stores the new occupants (see
+ *    InteractableAreaController's occupants setter), so its listener must use the event argument;
+ *    reading eachArea.occupants there would still return the old list.
+ *  - topicChange is emitted AFTER the controller stores the new topic (see ConversationAreaController's
+ *    topic setter), so reading eachArea.topic inside the occupantsChange listener is safe. Do not move
+ *    that assignment after the emit: it would bring back the "(No topic)" bug for the player who set it.
+ *
+ * This hook relies on the TownControllerContext.
+ */
+export function useOurConversationArea(): ConversationAreaController | undefined {
+  const townController = useTownController();
+  const findOurArea = useCallback(
+    () =>
+      townController.conversationAreas.find(
+        eachArea =>
+          eachArea.topic !== undefined &&
+          eachArea.occupants.some(eachOccupant => eachOccupant.id === townController.userID),
+      ),
+    [townController],
+  );
+  const [ourArea, setOurArea] = useState<ConversationAreaController | undefined>(findOurArea);
+  useEffect(() => {
+    const unsubscribers = townController.conversationAreas.map(eachArea => {
+      const isUs = (eachOccupant: PlayerController) => eachOccupant.id === townController.userID;
+      const onOccupantsChange = (newOccupants: PlayerController[]) => {
+        const weAreIn = newOccupants.some(isUs);
+        setOurArea(current => {
+          if (weAreIn && eachArea.topic !== undefined) return eachArea;
+          if (!weAreIn && current === eachArea) return undefined;
+          return current;
+        });
+      };
+      const onTopicChange = (newTopic: string | undefined) => {
+        setOurArea(current => {
+          if (newTopic === undefined) return current === eachArea ? undefined : current;
+          return eachArea.occupants.some(isUs) ? eachArea : current;
+        });
+      };
+      eachArea.addListener('occupantsChange', onOccupantsChange);
+      eachArea.addListener('topicChange', onTopicChange);
+      return () => {
+        eachArea.removeListener('occupantsChange', onOccupantsChange);
+        eachArea.removeListener('topicChange', onTopicChange);
+      };
+    });
+    // Re-sync after subscribing, in case an area changed between the first render and this effect
+    // (or townController changed), since no event would be delivered for that change
+    setOurArea(findOurArea());
+    return () => unsubscribers.forEach(unsubscribe => unsubscribe());
+  }, [townController, findOurArea]);
+  return ourArea;
 }
 
 /**

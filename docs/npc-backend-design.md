@@ -42,15 +42,16 @@ User Story 1: the town owner sets up an "AI Town Guide" when creating a town.
 - **Creating:** the NPC config goes in the `POST /towns` body (`TownCreateParams.npcConfig`)
   **with no password**. The update password is only generated inside the `Town`
   constructor, so the person creating the town is its owner by definition.
-- **Editing (future, not part of this task):** `PATCH /towns/{townID}/npc`, protected by
-  `X-CoveyTown-Password` and the same `passwordMatches` check.
+- **Set at creation only:** the final plan does not let the owner edit the guide after the
+  town exists, so there is no edit-after-creation route. The config is written once, by the
+  `Town` constructor.
 - **Not in `TownSettingsUpdate`:** the `Town` setters for `friendlyName` and
   `isPubliclyListed` broadcast each change to every client through `townSettingsUpdated`, so
   anything added there would reach every player.
 - **IDs, not labels:** the API stores IDs such as `'sky-explorer-female'`. The frontend maps
   IDs to display labels and sprites.
-- Clients only ever receive `NpcModel` (in `TownJoinResponse.npc` and `npcUpdated`), which
-  leaves out `domainContext`.
+- Clients only ever receive `NpcModel` (in `TownJoinResponse.npc` and `npcUpdated`), never
+  the stored `NpcConfig`.
 
 ### Figma design element to backend field
 
@@ -60,7 +61,6 @@ User Story 1: the town owner sets up an "AI Town Guide" when creating a town.
 | "AI Town Guide Name" text box | `NpcConfig.name` | 1–24 characters |
 | Character Model picker (6 models) | `NpcConfig.appearance: NpcAppearanceID` | Picker order: `sky-explorer-male`, `cozy-guide-male`, `tech-friend-male`, `sky-explorer-female`, `cozy-guide-female`, `tech-friend-female` |
 | "Personality Type" dropdown | `NpcConfig.personality: NpcPersonality` | `friendly-helper` "Friendly helper", `curious-explorer` "Curious explorer", `witty-sidekick` "Witty sidekick", `calm-mentor` "Calm mentor" |
-| *(not on the form)* | `NpcConfig.domainContext?` | Optional, 1–500 characters, owner-only and never broadcast. Required by Story 1 |
 | Guide name and model seen by joining players | `TownJoinResponse.npc: NpcModel` (`name`, `appearance`) | |
 | Chat header "● Online · &lt;personality&gt;" | `NpcModel.personality` | The frontend maps the ID to its label |
 | NPC walking / stopping for a player | `NpcModel.state: NpcActivityState` | `'patrolling'` or `'facing-player'`, pushed with the `npcUpdated` event |
@@ -74,7 +74,6 @@ These apply when the toggle is off, `npcConfig` is omitted, or any field is left
 | `name` | `"Jane Doe"` |
 | `appearance` | `'sky-explorer-female'` (picker index 3) |
 | `personality` | `'friendly-helper'` |
-| `domainContext` | none |
 
 `shared/` contains types only, so the runtime default object belongs in `townService` (and
 in `frontend` for the form's initial values).
@@ -86,26 +85,17 @@ in `frontend` for the form's initial values).
 | `NpcID` | `string` |
 | `NpcAppearanceID` | the six character-model IDs above |
 | `NpcPersonality` | the four personality IDs above. Because the list is fixed, the owner can't inject free text into the persona part of the prompt |
-| `NpcConfig` | `{ name; appearance; personality; domainContext? }`, with tsoa `@minLength`/`@maxLength` on the strings |
+| `NpcConfig` | `{ name; appearance; personality }`, with tsoa `@minLength`/`@maxLength` on `name` |
 | `NpcConfigInput` | `Partial<NpcConfig>`. tsoa emits it as `Partial_NpcConfig_` and keeps the enums and limits |
 | `NpcActivityState` | `'patrolling' \| 'facing-player'` |
-| `NpcModel` | `{ id; name; appearance; personality; location: PlayerLocation; state }`. This is the public view, without `domainContext` |
+| `NpcModel` | `{ id; name; appearance; personality; location: PlayerLocation; state }`. This is the public view |
 | `TownJoinResponse.npc?` | `NpcModel`. Optional so that existing fixtures compile |
 | `ServerToClientEvents.npcUpdated` | `(npc: NpcModel) => void` |
 
 `townService/src/api/Model.ts` adds `npcConfig?: NpcConfigInput` to `TownCreateParams`. The
 generated routes validate it, so a bad enum value or a string that breaks a length limit
-makes tsoa throw `ValidateError`, and `Server.ts` turns that into a **422**.
-`TownsController.createTown` does not store `npcConfig` yet; that is a later task.
-
-### Gotcha: `InvalidParametersError` returns 500, not 400
-
-`TownsController` documents `@Response<InvalidParametersError>(400, ...)`, but
-`InvalidParametersError` is a plain `Error` subclass. The error middleware in `Server.ts`
-handles only two cases: `ValidateError`, which returns 422, and any other `Error`, which
-returns **500** "Internal Server Error". As a result, a wrong password or a bad update value
-returns 500 even though the swagger spec says 400. This is not fixed here; it belongs to
-**Task 2.4**.
+makes tsoa throw `ValidateError`, and the error middleware turns that into a **422**.
+Storing `npcConfig` is Task 2.5, below.
 
 ## Task 1.5: Activity and occupant tracking, recommendation schemas
 
@@ -164,7 +154,8 @@ There are no rooms. The `Objects` layer contains:
 
 The map also has two transporters ("Stairs to basement" / "Stairs Up"), a spawn point and
 two unnamed objects. The only hint of rooms is in the area names ("Foyer…", "Basement…"), so
-`ActivityLocation.zone` needs an explicit area-to-room config (Task 2.5).
+`ActivityLocation.zone` needs an explicit area-to-room config (built in Task 2.7 (#22),
+below).
 
 **Map bug: "Tic Tac Toe 2"** is created as a conversation area, so it can never host a game.
 Once someone sets a topic there, it shows up in recommendations as a conversation called
@@ -242,9 +233,9 @@ All of the earlier findings were confirmed:
 - **`ChatMessage.author` is set by the client** (`TextConversation` uses its own
   `userName`), and the server stores it unchanged, so it can be spoofed. The same goes for
   `dateCreated` and `sid`. The server needs to stamp the author **and the time** itself
-  (Task 2.6); otherwise attribution and the summary window can't be trusted.
+  (Task 2.10 (#25)); otherwise attribution and the summary window can't be trusted.
 - **The 200 cap applies to the whole town**, so in a busy town a quiet area's history gets
-  pushed out by other areas. Task 2.5 needs a separate buffer per area.
+  pushed out by other areas. Task 2.8 (#23) needs a separate buffer per area.
 - **Nothing records when a topic was set.** `Town.addConversationArea` only assigns
   `area.topic`. `topicSetAt` (and each player's entry time into the area) need to be tracked
   on the server.
@@ -302,7 +293,9 @@ POST /towns/{townID}/npcs/{npcID}/catchUp  body CatchUpRequest -> CatchUpRespons
 Both routes require:
 - a valid `X-Session-Token` (the player must be in the town);
 - the player to be **within 3 tiles of the NPC**;
-- the area to be **in the NPC's room** (using the area-to-room config from Task 2.5).
+- the area to be **served by the NPC** (`areasServedBy`, from the Task 2.7 (#22) config
+  below). That helper currently returns every zone, so catch-up covers the whole town until
+  the team narrows it; see "The two open decisions".
 
 ### Status to Story 3 conditions of satisfaction
 
@@ -344,3 +337,242 @@ Each player can make **1 catch-up request every 30 s**. A request inside that wi
    most of the town.
 2. **"Tic Tac Toe 2" map bug:** should the map object be fixed (changed to `GameArea`) or
    excluded? As a `ConversationArea` it can show up in the catch-up list. See Task 1.5.
+
+## Task 2.5: Storing the NPC config
+
+### Where the config lives
+
+- `townService/src/town/NpcConfig.ts` holds `defaultNpcConfig` (the single server-side source
+  of the default guide) and `resolveNpcConfig(input?, base?)`, a pure function that merges a
+  request over a base config and returns a new object.
+- A field that is **absent or explicitly `undefined`** keeps the base value. tsoa does not
+  strip `undefined` properties, so a plain spread would let `{ name: undefined }` erase a name.
+- `Town` resolves its config in the constructor (`resolveNpcConfig(npcConfig)`, so the
+  defaults apply) and keeps it in `_npcConfig`. This is the only write: nothing changes
+  `_npcConfig` after the town is constructed. The `npcConfig` getter returns a **copy**, so a
+  caller cannot reach in and change a town's stored config.
+- Because the config hangs off the `Town`, `deleteTown` removes it with the town. There is no
+  separate cleanup step; `TownsController.test.ts` has a regression test for this.
+
+### Routes
+
+| Route | Auth | Body | Merged over |
+| --- | --- | --- | --- |
+| `POST /towns` | none (creator is the owner) | `TownCreateParams.npcConfig?` | the defaults |
+
+That is the only route that touches the guide. The owner sets it when the town is created and
+cannot change it afterwards, so there is no `PATCH /towns/{townID}/npc` and no password check
+of its own. `TownsStore.createTown` passes `npcConfig` straight to the `Town` constructor.
+
+### Still server-side only
+
+Nothing here sends the NPC config to clients. `Town.npcConfig` exists so that later work can
+read it; putting the public `NpcModel` into the join response and broadcasting `npcUpdated`
+belongs to the NPC runtime issues (#26/#27).
+
+### Status codes: `InvalidParametersError` now returns 400
+
+This replaces the "returns 500, not 400" gotcha recorded under Task 1.4.
+
+`TownsController` documents `@Response<InvalidParametersError>(400, ...)`, but
+`InvalidParametersError` is a plain `Error` subclass, so the error middleware used to fall
+through to its generic `Error` case and return **500**.
+
+The middleware now lives in `townService/src/lib/errorHandler.ts` (`Server.ts` just does
+`app.use(errorHandler)`) and maps, in order:
+
+| Thrown value | Status | Body |
+| --- | --- | --- |
+| tsoa `ValidateError` | 422 | `{ message: 'Validation Failed', details }` |
+| `InvalidParametersError` | 400 | `{ message }` from the error |
+| any other `Error` | 500 | `{ message: 'Internal Server Error' }`, logged server-side |
+| anything else | — | passed to `next` |
+
+Order matters: all three are `Error` subclasses, so the most specific case has to come first.
+The middleware was moved out of `Server.ts` because importing that module starts a listening
+server, which makes it untestable; `errorHandler.test.ts` covers each row above.
+
+## Task 2.7: Area-to-zone configuration loader
+
+User Story 3: the guide needs to say *where* an activity is, and which areas it may talk
+about at all. The tilemap has no room concept, so that knowledge lives in a config file
+instead of in code or in the map.
+
+### Where it lives
+
+| File | Purpose |
+| --- | --- |
+| `townService/src/town/npc/areaConfig.json` | the data: zones, NPCs, exclusions |
+| `townService/src/town/npc/NpcAreaConfig.ts` | types, validation, and the lookups |
+| `townService/src/town/npc/NpcAreaConfig.test.ts` | tests, including a check against the real tilemap |
+
+Server-side only. The tilemap is never edited to add zones.
+
+### Format
+
+```jsonc
+{
+  "notes": "...ignored by the loader, read by whoever edits the file...",
+  "mapFile": "frontend/public/assets/tilemaps/indoors.json",
+  "zones":  [{ "name": "Foyer", "areas": ["Foyer Table 1", "..."] }],
+  "npcs":   [{ "id": "town-guide", "spawnZone": "Basement", "servesZones": ["Foyer", "Basement"] }],
+  "excludedAreas": ["Tic Tac Toe 2"]
+}
+```
+
+`mapFile` says which tilemap the file describes, and is matched against the path a town was
+built from by suffix, so `../frontend/public/assets/tilemaps/indoors.json` matches. The real
+`indoors.json` has 14 interactable areas: the seven Foyer tables in **Foyer**, and
+`Basement Dining Table 1`, `Basement TV`, `Connect Four 1`, `Connect Four 2`, `Fish tank`,
+`Tic Tac Toe 1` and `Tic Tac Toe 2` in **Basement**.
+
+The guide spawns in the **Basement**, because that is where players spawn: the map's
+`Spawn Point` sits at (3111, 855), among `Connect Four 1`/`2`, `Fish tank`, `Basement TV`,
+`Tic Tac Toe 1` and `Basement Dining Table 1`. The Foyer tables are about 2000px west of it,
+at y≈1104.
+
+### Loading and validation
+
+`Town.initializeFromMap(map, mapFilePath?)` resolves the config right after it builds the
+areas, so a config that disagrees with the map stops **town creation** with a clear message
+instead of failing later inside a guide conversation. `TownsStore.createTown` passes the map
+path it just read.
+
+`loadAreaConfig` throws when the config describes this map but is wrong:
+
+| Condition | Example message |
+| --- | --- |
+| not a JSON object, or a missing/empty `mapFile`, `zones` or `npcs` | `expected a JSON object` |
+| a zone names an area the tilemap does not have | `zone "Foyer" lists area "Nowhere", which the tilemap does not contain` |
+| one area in two zones | `area "Area A" is in two zones: "North" and "South"` |
+| two zones with the same name | `zone "North" is defined twice` |
+| an NPC spawning in or serving an unknown zone | `npc "town-guide" serves unknown zone "Atlantis"` |
+| two NPCs sharing an id | `npc id "guide" is used twice` |
+
+It *warns* rather than throwing when a map area is in no zone (the guide simply never
+mentions it) and when `excludedAreas` names an area the map does not have (most likely a
+typo). Neither should stop a town from starting.
+
+**Fallback.** A town built from any other map — the synthetic maps in `Town.test.ts`, or
+`testData/indoors.json`, whose areas differ from the real map's — gets one zone named `Town`
+holding every area, served by `town-guide`. This is why tests can create towns from any map
+without a config. `NpcAreaConfig.isFallback` says which case a town is in.
+
+### Lookups
+
+| Method | Returns |
+| --- | --- |
+| `zoneForArea(areaID)` | the zone name for `ActivityLocation.zone`, or `undefined` if no zone holds it |
+| `areasServedBy(npcID)` | every area of every zone that NPC serves, minus `excludedAreas` |
+| `spawnZoneFor(npcID)` | the zone the NPC spawns in and patrols |
+
+`areasServedBy` is the gate for the catch-up list; `zoneForArea` fills in
+`ActivityLocation.zone`. Both NPC lookups throw on an unknown NPC id, which would be a bug
+rather than bad data.
+
+### The two open decisions
+
+Both are data, so flipping them is a one-line edit to `areaConfig.json` with no code change
+and no new deploy of logic:
+
+1. **Does catch-up cover the whole town, or only the guide's room?** Today
+   `"servesZones": ["Foyer", "Basement"]` means the whole town. For the guide's room only,
+   change it to `["Basement"]` — the guide's room is the Basement, where it spawns — and
+   `areasServedBy` then returns just the basement areas.
+2. **"Tic Tac Toe 2"** (the map bug: a game area typed as a `ConversationArea`). It stays
+   zoned with the rest of the basement, so validation stays honest about what the map
+   contains, but it is now in `excludedAreas`, so the guide does not offer a broken game as
+   if it were a conversation. That is a stopgap: the real fix is to change the object's type
+   to `GameArea` in the tilemap and drop it from `excludedAreas`.
+
+## Task 2.8: Per-area chat buffer (#23)
+
+User Story 3 needs the text of one conversation area over a known time window. The town-wide
+`Town._chatMessages` cannot give that: it caps the **whole town** at 200 messages, so a busy
+area pushes a quiet area's history out, and its `author` and `dateCreated` come from the
+client. `ConversationChatBuffer` (`townService/src/town/ConversationChatBuffer.ts`) holds one
+session per conversation area instead. One instance per `Town`, reachable as
+`town.conversationChatBuffer`.
+
+`Town._chatMessages` and `GET /towns/{townID}/chatMessages` are unchanged, so today's chat
+keeps working.
+
+### A session
+
+Starts when a conversation area's topic is set **and somebody is inside it**, ends when the
+last occupant leaves. It holds:
+
+| Field | Meaning |
+| --- | --- |
+| `topicSetAt` | epoch ms, for `ActiveConversationAreaInfo.topicSetAt` |
+| `messages` | server-stamped messages, capped at `MAX_MESSAGES_PER_AREA` (500), oldest dropped first |
+| `entryTimes` | entry time of each player currently inside |
+
+A topic set on an **empty** area starts no session. `Town._updatePlayerLocation` only admits a
+player to an area that already has occupants, so such an area can never be entered, and a
+session there could never be cleared by an exit.
+
+### What is wired, and what #25 must call
+
+| Event in `Town` | Buffer call |
+| --- | --- |
+| `addConversationArea` succeeds with occupants | `startSession`, then `recordEntry` for each occupant |
+| a player enters an area (`_updatePlayerLocation`) | `recordEntry` |
+| a player leaves an area (`_updatePlayerLocation`, `_removePlayerFromInteractable`) | `recordExit` |
+| the last occupant leaves | `clear`, then emit `conversationAreaChatCleared(areaID)` once |
+
+**Message capture is wired by Task 2.10 (#25).** The `chatMessage` socket handler first
+rebuilds every incoming message on the server (`Town._stampChatMessage`): `author` becomes the
+sender's session `userName`, `dateCreated` becomes the town clock, and only `body`, `sid` and
+`interactableID` are kept from the client. A message for a conversation area is accepted only
+if the sender is physically in it (an occupant **and** `player.location.interactableID`
+matches). The handler then delivers the stamped copy to the area's occupants and calls
+`town.captureStampedMessage(areaID, stampedMessage)` with a `StampedChatMessage` —
+`{ author, playerID, body, timestamp }`. The raw client payload is never passed in: its author
+and time can be faked. Stamping uses the same injectable clock as the buffer, so message
+timestamps and entry times are comparable.
+
+**`captureStampedMessage` never throws; it returns `false` instead.** #25 calls it from the
+`chatMessage` socket handler, and socket.io does not catch exceptions thrown inside a handler:
+an unhandled throw there becomes an `uncaughtException` and takes the whole town service down.
+A message can legitimately arrive for an area with no session — a conversation area whose
+topic was never set, a viewing or game area, or an area that emptied and was cleared between
+the client sending and the server receiving — so `Town` checks `hasSession` and drops the
+message, rather than letting the buffer's own `captureMessage` throw. #25 does not need its
+own guard or try/catch, and should not call the buffer directly.
+
+### The buffer is read-only from outside `Town`
+
+`Town.conversationChatBuffer` is typed as `ConversationChatBufferView`, which exposes only
+`hasSession`, `getWindow`, `topicSetAt` and `messageCount`. `startSession`, `clear`,
+`recordEntry`, `recordExit` and `captureMessage` are on the class but not on the view, so they
+cannot be reached from outside: the session lifecycle is driven only by the `Town` hooks in the
+table above, and messages only by `captureStampedMessage`. `getWindow` also returns shallow
+copies of its messages, so a caller cannot edit an area's stored history through the window it
+gets back.
+
+`Town`'s clock is injectable (an optional last constructor argument, defaulting to `Date.now`)
+so that these lifecycle tests are deterministic.
+
+### The window
+
+`getWindow(areaID, playerID, now)` returns `{ start, end, messages }`, or `undefined` if the
+area has no session:
+
+- `start` is `topicSetAt`;
+- `end` is the earlier of the player's entry time and `now`, never before `start`;
+- `messages` are those stamped within `[start, end]`, **both ends inclusive**: a message
+  stamped at exactly the entry time counts as missed, since it cannot be known whether the
+  player saw it.
+
+These feed `CatchUpResponse.windowStart` / `windowEnd`.
+
+A player who is in the area gets what was said before they walked in. A player outside it gets
+everything so far. A player who was already there when the topic was set gets an empty window,
+which is the "you have not missed anything" case.
+
+**Re-entry keeps the latest entry.** A player who leaves and comes back has their entry time
+replaced, so the window runs from `topicSetAt` to the *most recent* entry. That re-summarises
+what they already read before leaving. The alternative — keeping the first entry — would stop
+them from ever catching up on what they missed while away, which is the case Story 3 is about.
+The buffer does not track what a player has read.
