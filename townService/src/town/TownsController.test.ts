@@ -5,6 +5,7 @@ import { Town } from '../api/Model';
 import {
   ConversationArea,
   Interactable,
+  NpcModel,
   NpcConfig,
   NpcConfigInput,
   TownEmitter,
@@ -417,6 +418,136 @@ describe('TownsController integration tests', () => {
       ) as ConversationArea;
       expect(createdArea.topic).toEqual(conversationArea.topic);
       expect(initialData2.interactables.length).toEqual(initialData.interactables.length);
+    });
+
+    /** Checks the NPC data sent to players when they join a town. */
+    describe('NPC initialization data', () => {
+      let npcData: NpcModel;
+
+      /** Creates fresh example NPC data before each test. */
+      beforeEach(() => {
+        npcData = {
+          id: 'town-guide',
+          name: 'Jane Doe',
+          appearance: 'sky-explorer-female',
+          personality: 'friendly-helper',
+          location: {
+            x: 100,
+            y: 200,
+            rotation: 'front',
+            moving: false,
+          },
+          state: 'patrolling',
+        };
+      });
+
+      /** Checks that joining players receive changes made before they joined. */
+      it('Includes the latest NPC data in the initial join data', async () => {
+        const townData = await createTownForTesting(undefined, false, {
+          name: 'Owner Guide',
+          appearance: 'cozy-guide-male',
+          personality: 'calm-mentor',
+        });
+        const town = TownsStore.getInstance().getTownByID(townData.townID);
+        assert(town);
+
+        town.initializeNpc(npcData);
+
+        const location: NpcModel['location'] = {
+          x: 300,
+          y: 250,
+          rotation: 'left',
+          moving: false,
+        };
+
+        town.updateNpcMovement(location, 'facing-player');
+
+        const player = mockPlayer(town.townID);
+        await controller.joinTown(player.socket);
+
+        const initialData = getLastEmittedEvent(player.socket, 'initialize');
+
+        expect(initialData.npc).toEqual({
+          ...npcData,
+          location,
+          state: 'facing-player',
+          name: 'Owner Guide',
+          appearance: 'cozy-guide-male',
+          personality: 'calm-mentor',
+        });
+      });
+
+      /** Checks that a player can join a town before its NPC is initialized. */
+      it('Allows joining a town without an initialized NPC', async () => {
+        const townData = await createTownForTesting();
+        const player = mockPlayer(townData.townID);
+
+        await controller.joinTown(player.socket);
+
+        const initialData = getLastEmittedEvent(player.socket, 'initialize');
+
+        expect(initialData.npc).toBeUndefined();
+        expect(initialData.currentPlayers[0].id).toEqual(initialData.userID);
+        expect(player.socket.disconnect).not.toHaveBeenCalled();
+      });
+
+      /** Checks that joining players receive only their own town's NPC data. */
+      it('Keeps NPC join data separate between towns', async () => {
+        const firstTownData = await createTownForTesting();
+        const secondTownData = await createTownForTesting(undefined, false, {
+          name: 'Second Guide',
+          appearance: 'tech-friend-male',
+          personality: 'witty-sidekick',
+        });
+
+        const firstTown = TownsStore.getInstance().getTownByID(firstTownData.townID);
+        const secondTown = TownsStore.getInstance().getTownByID(secondTownData.townID);
+        assert(firstTown);
+        assert(secondTown);
+
+        const secondNpcData: NpcModel = {
+          ...npcData,
+          id: 'second-town-guide',
+          name: 'Second Guide',
+          appearance: 'tech-friend-male',
+          personality: 'witty-sidekick',
+          location: { ...npcData.location, x: 400 },
+        };
+
+        firstTown.initializeNpc(npcData);
+        secondTown.initializeNpc(secondNpcData);
+
+        const firstPlayer = mockPlayer(firstTown.townID);
+        const secondPlayer = mockPlayer(secondTown.townID);
+
+        await controller.joinTown(firstPlayer.socket);
+        await controller.joinTown(secondPlayer.socket);
+
+        expect(getLastEmittedEvent(firstPlayer.socket, 'initialize').npc).toEqual(npcData);
+        expect(getLastEmittedEvent(secondPlayer.socket, 'initialize').npc).toEqual(secondNpcData);
+      });
+
+      /** Checks that only NpcModel fields are included in the join data. */
+      it('Only includes NpcModel fields in the initial join data', async () => {
+        const townData = await createTownForTesting();
+        const town = TownsStore.getInstance().getTownByID(townData.townID);
+        assert(town);
+
+        const modelWithExtraData = {
+          ...npcData,
+          extraField: 'Unexpected extra value',
+        };
+
+        town.initializeNpc(modelWithExtraData);
+
+        const player = mockPlayer(town.townID);
+        await controller.joinTown(player.socket);
+
+        const initialData = getLastEmittedEvent(player.socket, 'initialize');
+
+        expect(initialData.npc).toEqual(npcData);
+        expect(initialData.npc).not.toHaveProperty('extraField');
+      });
     });
   });
   describe('Interactables', () => {

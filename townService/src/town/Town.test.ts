@@ -410,12 +410,25 @@ describe('Town', () => {
       configuredTown.initializeNpc(initialization);
 
       expect(configuredTown.npc).toEqual({ ...npcData, ...selectedConfig });
+      expect(getLastEmittedEvent(townEmitter, 'npcUpdated')).toEqual({
+        ...npcData,
+        ...selectedConfig,
+      });
+      const location: PlayerLocation = { ...npcData.location, x: 250, moving: true };
+      configuredTown.updateNpcMovement(location, 'facing-player');
+      expect(getLastEmittedEvent(townEmitter, 'npcUpdated')).toEqual({
+        ...npcData,
+        ...selectedConfig,
+        location,
+        state: 'facing-player',
+      });
       initialization.location.x = 999;
       initialization.id = 'changed-id';
       selectedConfig.name = 'Changed outside town';
       expect(configuredTown.npc).toEqual({
         ...npcData,
-        location: { ...npcData.location, x: 100 },
+        location: { ...npcData.location, x: 250, moving: true },
+        state: 'facing-player',
         name: 'Owner Guide',
         appearance: 'cozy-guide-male',
         personality: 'calm-mentor',
@@ -497,6 +510,108 @@ describe('Town', () => {
       expect(otherTown.npc).toEqual(npcData);
       expect(town.npc?.location.x).toBe(300);
       expect(town.npc?.appearance).toBe(npcData.appearance);
+    });
+
+    /** Checks that initializing the NPC broadcasts its public starting data once. */
+    it('broadcasts its NPC data after initialization', () => {
+      town.initializeNpc(npcData);
+
+      expect(townEmitter.emit).toHaveBeenCalledTimes(1);
+      expect(townEmitter.emit).toHaveBeenCalledWith('npcUpdated', npcData);
+    });
+
+    /** Checks that movement broadcasts the updated location and activity state. */
+    it('broadcasts its NPC data after movement updates', () => {
+      town.initializeNpc(npcData);
+      mockClear(townEmitter);
+
+      const location: PlayerLocation = {
+        x: 150,
+        y: 250,
+        rotation: 'left',
+        moving: true,
+      };
+
+      town.updateNpcMovement(location, 'facing-player');
+
+      expect(townEmitter.emit).toHaveBeenCalledTimes(1);
+      expect(townEmitter.emit).toHaveBeenCalledWith('npcUpdated', {
+        ...npcData,
+        location,
+        state: 'facing-player',
+      });
+    });
+
+    /** Checks that rejected initialization does not broadcast replacement data. */
+    it('does not broadcast when duplicate initialization is rejected', () => {
+      town.initializeNpc(npcData);
+      mockClear(townEmitter);
+
+      expect(() => town.initializeNpc(npcData)).toThrow(
+        'NPC has already been initialized for this town',
+      );
+
+      expect(townEmitter.emit).not.toHaveBeenCalled();
+    });
+
+    /** Checks that updates do not broadcast when the town has no NPC. */
+    it('does not broadcast updates before NPC initialization', () => {
+      expect(() => town.updateNpcMovement(npcData.location, 'patrolling')).toThrow(
+        'Town has not initialized NPC',
+      );
+
+      expect(townEmitter.emit).not.toHaveBeenCalled();
+    });
+
+    /** Checks that broadcast data cannot change the NPC stored by Town. */
+    it('broadcasts a copy of its NPC data', () => {
+      town.initializeNpc(npcData);
+
+      const snapshot = getLastEmittedEvent(townEmitter, 'npcUpdated');
+      snapshot.name = 'Changed';
+      snapshot.location.x = 999;
+
+      expect(town.npc).toEqual(npcData);
+    });
+
+    /** Checks that only NpcModel fields are included in every NPC broadcast. */
+    it('only broadcasts NpcModel fields', () => {
+      const modelWithExtraData = {
+        ...npcData,
+        extraField: 'Unexpected extra value',
+      };
+
+      town.initializeNpc(modelWithExtraData);
+
+      expect(getLastEmittedEvent(townEmitter, 'npcUpdated')).toEqual(npcData);
+
+      town.updateNpcMovement(npcData.location, 'facing-player');
+
+      expect(getLastEmittedEvent(townEmitter, 'npcUpdated')).toEqual({
+        ...npcData,
+        state: 'facing-player',
+      });
+    });
+
+    /** Checks that NPC broadcasts use only the emitter for the updated town. */
+    it('keeps NPC broadcasts separate between towns', () => {
+      const otherTownEmitter = mockDeep<TownEmitter>();
+      const otherConfig = {
+        name: 'Other Guide',
+        appearance: 'tech-friend-male' as const,
+        personality: 'witty-sidekick' as const,
+      };
+      const otherTown = new Town(nanoid(), false, nanoid(), otherTownEmitter, otherConfig);
+
+      otherTown.initializeNpc(npcData);
+      mockClear(otherTownEmitter);
+
+      town.initializeNpc(npcData);
+      town.updateNpcMovement({ x: 300, y: 200, rotation: 'right', moving: true }, 'patrolling');
+
+      expect(townEmitter.emit).toHaveBeenCalledTimes(2);
+      expect(otherTownEmitter.emit).not.toHaveBeenCalled();
+      expect(otherTown.npc).toEqual({ ...npcData, ...otherConfig });
     });
   });
 

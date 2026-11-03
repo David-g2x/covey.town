@@ -220,6 +220,7 @@ export class TownsController extends Controller {
       friendlyName: town.friendlyName,
       isPubliclyListed: town.isPubliclyListed,
       interactables: town.interactables.map(eachInteractable => eachInteractable.toModel()),
+      npc: town.npc, // Ensure joining players receive the latest configured NPC snapshot.
     });
   }
 }
