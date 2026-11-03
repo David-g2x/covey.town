@@ -60,6 +60,7 @@ export class TownsController extends Controller {
       request.friendlyName,
       request.isPubliclyListed,
       request.mapFile,
+      request.npcConfig,
     );
     return {
       townID,

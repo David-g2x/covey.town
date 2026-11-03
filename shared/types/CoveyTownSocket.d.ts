@@ -17,7 +17,7 @@ export type TownJoinResponse = {
   interactables: TypedInteractable[];
   /**
    * Public view of this town's AI Town Guide. Optional so that existing fixtures (and towns
-   * created before NPC support) remain valid. Never contains the owner's domainContext.
+   * created before NPC support) remain valid.
    */
   npc?: NpcModel;
 }
@@ -83,8 +83,7 @@ export type NpcPersonality = 'friendly-helper' | 'curious-explorer' | 'witty-sid
  * Length limits are enforced by tsoa request validation (422 on violation).
  *
  * Defaults (used when the "Add an AI Town Guide" toggle is off, or for any omitted field):
- * name "Jane Doe", appearance 'sky-explorer-female', personality 'friendly-helper',
- * no domainContext.
+ * name "Jane Doe", appearance 'sky-explorer-female', personality 'friendly-helper'.
  */
 export interface NpcConfig {
   /**
@@ -97,13 +96,6 @@ export interface NpcConfig {
   appearance: NpcAppearanceID;
   /** Personality ("Personality Type") */
   personality: NpcPersonality;
-  /**
-   * Optional background knowledge for the guide. Not on the design's form, but required by
-   * User Story 1. Owner-only: it is never broadcast to clients.
-   * @minLength 1
-   * @maxLength 500
-   */
-  domainContext?: string;
 }
 
 /**
@@ -118,7 +110,6 @@ export type NpcActivityState = 'patrolling' | 'facing-player';
 /**
  * Public view of the AI Town Guide that is sent to every client in the town (players see the
  * guide's name and model, and the chat header shows "● Online · <personality>").
- * Intentionally excludes domainContext.
  */
 export interface NpcModel {
   id: NpcID;

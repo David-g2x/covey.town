@@ -27,10 +27,20 @@ export const ChatProvider = ({ children, interactableID} : {children?: ReactNode
     if (conversation) {
       const handleMessageAdded = (message: ChatMessage) =>
         setMessages(oldMessages => [...oldMessages, message]);
-      conversation.getMessages().then(newMessages => setMessages(newMessages));
+      const handleCleared = () => setMessages([]);
+      // Reset first so switching channels never briefly shows the previous channel's history, and
+      // ignore a history response that arrives after this channel has been replaced
+      let isCurrent = true;
+      setMessages([]);
+      conversation.getMessages().then(newMessages => {
+        if (isCurrent) setMessages(newMessages);
+      });
       conversation.onMessageAdded(handleMessageAdded);
+      conversation.onCleared(handleCleared);
       return () => {
+        isCurrent = false;
         conversation.offMessageAdded(handleMessageAdded);
+        conversation.offCleared(handleCleared);
       };
     }
   }, [conversation]);

@@ -1,41 +1,34 @@
-import {
-  NpcActivityState,
-  NpcAppearanceID,
-  NpcModel,
-  PlayerLocation,
-} from '../types/CoveyTownSocket';
+import { NpcActivityState, NpcConfig, NpcModel, PlayerLocation } from '../types/CoveyTownSocket';
 
-/** Stores and manages one NPC's server-side data. */
+/** Stores and manages one NPC's server-side runtime state. */
 export default class Npc {
-  private _model: NpcModel;
+  private readonly _id: string;
 
-  constructor(model: NpcModel) {
-    this._model = {
-      id: model.id,
-      name: model.name,
-      appearance: model.appearance,
-      personality: model.personality,
-      location: { ...model.location },
-      state: model.state,
-    };
+  private _location: PlayerLocation;
+
+  private _state: NpcActivityState;
+
+  constructor(model: Pick<NpcModel, 'id' | 'location' | 'state'>) {
+    this._id = model.id;
+    this._location = { ...model.location };
+    this._state = model.state;
   }
 
   /** Updates the NPC's location and behavior using server-calculated data. */
   public updateMovement(location: PlayerLocation, state: NpcActivityState): void {
-    this._model.location = { ...location };
-    this._model.state = state;
+    this._location = { ...location };
+    this._state = state;
   }
 
-  /** Updates which character appearance the NPC uses. */
-  public updateAppearance(appearance: NpcAppearanceID): void {
-    this._model.appearance = appearance;
-  }
-
-  /** Returns a copy so callers cannot modify the stored data directly. */
-  public toModel(): NpcModel {
+  /** Selects only NpcModel fields and copies location to protect the stored runtime state. */
+  public toModel(config: NpcConfig): NpcModel {
     return {
-      ...this._model,
-      location: { ...this._model.location },
+      id: this._id,
+      name: config.name,
+      appearance: config.appearance,
+      personality: config.personality,
+      location: { ...this._location },
+      state: this._state,
     };
   }
 }

@@ -1,5 +1,5 @@
 import { nanoid } from 'nanoid';
-import { ChatMessage } from '../types/CoveyTownSocket';
+import { ChatMessage, InteractableID } from '../types/CoveyTownSocket';
 import TownController from './TownController';
 
 /**
@@ -12,9 +12,16 @@ export default class TextConversation {
 
   private _callbacks: MessageCallback[] = [];
 
+  private _clearedCallbacks: ClearedCallback[] = [];
+
   private _authorName: string;
 
   private _interactableID?: string;
+
+  /* The listeners this conversation registered on the town controller, kept so close() removes only these */
+  private readonly _chatMessageListener: (message: ChatMessage) => void;
+
+  private readonly _chatClearedListener: (interactableID: InteractableID) => void;
 
   /**
    * Create a new Text Conversation
@@ -24,12 +31,19 @@ export default class TextConversation {
     this._coveyTownController = coveyTownController;
     this._authorName = coveyTownController.userName;
     this._interactableID = interactableID;
-    this._coveyTownController.addListener('chatMessage', (message: ChatMessage) => {
+    this._chatMessageListener = (message: ChatMessage) => {
       if (message.interactableID === interactableID) {
         message.dateCreated = new Date(message.dateCreated);
         this._onChatMessage(message);
       }
-    });
+    };
+    this._chatClearedListener = (clearedID: InteractableID) => {
+      if (interactableID !== undefined && clearedID === interactableID) {
+        this._clearedCallbacks.forEach(cb => cb());
+      }
+    };
+    this._coveyTownController.addListener('chatMessage', this._chatMessageListener);
+    this._coveyTownController.addListener('conversationAreaChatCleared', this._chatClearedListener);
   }
 
   private _onChatMessage(message: ChatMessage) {
@@ -73,10 +87,35 @@ export default class TextConversation {
   }
 
   /**
-   * Release the resources used by this conversation
+   * Register a listener called when the townService clears this conversation's history
+   * (a conversation area's session ended). Never fires for the town-wide conversation.
+   * @param cb
+   */
+  public onCleared(cb: ClearedCallback) {
+    this._clearedCallbacks.push(cb);
+  }
+
+  /**
+   * Removes a listener registered with onCleared
+   * @param cb
+   */
+  public offCleared(cb: ClearedCallback) {
+    this._clearedCallbacks = this._clearedCallbacks.filter(_cb => _cb !== cb);
+  }
+
+  /**
+   * Release the resources used by this conversation.
+   *
+   * Only removes this conversation's own listeners, so closing one channel (e.g. a conversation
+   * area's) does not stop other channels (e.g. the town-wide chat) from receiving messages.
    */
   public close(): void {
-    this._coveyTownController.removeAllListeners('chatMessage');
+    this._coveyTownController.removeListener('chatMessage', this._chatMessageListener);
+    this._coveyTownController.removeListener(
+      'conversationAreaChatCleared',
+      this._chatClearedListener,
+    );
   }
 }
 type MessageCallback = (message: ChatMessage) => void;
+type ClearedCallback = () => void;
