@@ -172,7 +172,6 @@ describe('TownController', () => {
 
       const updatedNpc: NpcModel = {
         ...npcData,
-        appearance: 'cozy-guide-male',
         location: {
           x: 300,
           y: 250,
@@ -302,6 +301,15 @@ describe('TownController', () => {
         sid: nanoid(),
       };
       emitEventAndExpectListenerFiring('chatMessage', message, 'chatMessage', message);
+    });
+    it('Forwards conversationAreaChatCleared events to local CoveyTownEvents listeners', () => {
+      const areaID = nanoid();
+      emitEventAndExpectListenerFiring(
+        'conversationAreaChatCleared',
+        areaID,
+        'conversationAreaChatCleared',
+        areaID,
+      );
     });
     it("Emits the local player's movement updates to the socket and to locally subscribed CoveyTownEvents listeners", () => {
       const newLocation: PlayerLocation = { ...testController.ourPlayer.location, x: 10, y: 10 };

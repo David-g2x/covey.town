@@ -1,6 +1,11 @@
 import Express from 'express';
 import * as http from 'http';
+import { mock } from 'jest-mock-extended';
 import { AddressInfo } from 'net';
+import TownsStore from '../lib/TownsStore';
+import Player from '../lib/Player';
+import { TownEmitter } from '../types/CoveyTownSocket';
+import Town from '../town/Town';
 import { ChatMessage, ClaudeError, StreamReply } from './ClaudeClient';
 import createLLMRouter, {
   FALLBACK_MESSAGE,
@@ -8,6 +13,10 @@ import createLLMRouter, {
   MAX_MESSAGES,
   parseMessages,
 } from './LLMRouter';
+import { buildSystemPrompt } from './PromptBuilder';
+
+const TOWN_ID = 'town-1';
+const SESSION_TOKEN = 'secret-token';
 
 type SSEEvent = { event: string; data: unknown };
 
@@ -99,9 +108,11 @@ describe('LLM router', () => {
     return (server.address() as AddressInfo).port;
   }
 
+  /** Posts as a player in the town unless the body or sessionToken say otherwise */
   function post(
     port: number,
-    body: unknown,
+    body: Record<string, unknown>,
+    sessionToken: string | null = SESSION_TOKEN,
   ): Promise<{ status: number; type?: string; body: string }> {
     return new Promise((resolve, reject) => {
       const req = http.request(
@@ -109,7 +120,10 @@ describe('LLM router', () => {
           port,
           path: '/llm/stream',
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            ...(sessionToken === null ? {} : { 'X-Session-Token': sessionToken }),
+          },
         },
         res => {
           let data = '';
@@ -123,12 +137,20 @@ describe('LLM router', () => {
         },
       );
       req.on('error', reject);
-      req.end(JSON.stringify(body));
+      req.end(JSON.stringify({ townID: TOWN_ID, ...body }));
     });
   }
 
   beforeEach(() => {
     jest.spyOn(console, 'error').mockImplementation(() => {});
+    const town = mock<Town>();
+    town.getPlayerBySessionToken.mockImplementation(token =>
+      token === SESSION_TOKEN ? mock<Player>() : undefined,
+    );
+    TownsStore.initializeTownsStore(() => mock<TownEmitter>());
+    jest
+      .spyOn(TownsStore.getInstance(), 'getTownByID')
+      .mockImplementation(townID => (townID === TOWN_ID ? town : undefined));
   });
 
   afterEach(async () => {
@@ -161,7 +183,7 @@ describe('LLM router', () => {
     await post(port, { messages: [{ role: 'user', content: 'hi' }] });
 
     expect(calls).toHaveLength(1);
-    expect(calls[0].system.length).toBeGreaterThan(0);
+    expect(calls[0].system).toBe(buildSystemPrompt());
     expect(calls[0].messages).toEqual([{ role: 'user', content: 'hi' }]);
   });
 
@@ -173,6 +195,25 @@ describe('LLM router', () => {
 
     expect(res.status).toBe(400);
     expect(JSON.parse(res.body).message).toBeDefined();
+    expect(calls).toHaveLength(0);
+  });
+
+  it.each([
+    ['an unknown town', { townID: 'other-town' }, SESSION_TOKEN],
+    ['a missing town ID', { townID: undefined }, SESSION_TOKEN],
+    ['a session token of no player in the town', {}, 'wrong-token'],
+    ['a missing session token', {}, null],
+  ])('rejects %s without calling the LLM', async (_name, body, sessionToken) => {
+    const port = await startServer(async function* reply() {
+      yield 'unused';
+    });
+    const res = await post(
+      port,
+      { ...body, messages: [{ role: 'user', content: 'hi' }] },
+      sessionToken,
+    );
+
+    expect(res.status).toBe(400);
     expect(calls).toHaveLength(0);
   });
 
