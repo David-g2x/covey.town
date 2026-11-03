@@ -47,12 +47,15 @@ export default class ConversationAreaController extends InteractableAreaControll
    * Setting the topic to the value `undefined` will indicate that the conversation area is not active
    */
   set topic(newTopic: string | undefined) {
-    if (this._topic !== newTopic) {
-      this.emit('topicChange', newTopic);
-      if (newTopic !== undefined) this.emit('friendlyNameChange', newTopic);
-      else this.emit('friendlyNameChange', NO_TOPIC_STRING);
+    if (this._topic === newTopic) {
+      return;
     }
+    // Store the new topic BEFORE emitting, so listeners (and any React components that mount or
+    // re-render synchronously in response) read the current value from this controller
     this._topic = newTopic;
+    this.emit('topicChange', newTopic);
+    if (newTopic !== undefined) this.emit('friendlyNameChange', newTopic);
+    else this.emit('friendlyNameChange', NO_TOPIC_STRING);
   }
 
   get topic(): string | undefined {
@@ -117,6 +120,9 @@ export function useConversationAreaTopic(area: ConversationAreaController): stri
   const [topic, setTopic] = useState(area.topic);
   useEffect(() => {
     area.addListener('topicChange', setTopic);
+    // Re-sync after subscribing, in case the topic changed between the first render and this effect
+    // (or the area prop changed), since no topicChange event would be delivered for that change
+    setTopic(area.topic);
     return () => {
       area.removeListener('topicChange', setTopic);
     };

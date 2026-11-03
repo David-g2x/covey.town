@@ -604,6 +604,126 @@ describe('Town', () => {
       const emittedMessage = getLastEmittedEvent(townEmitter, 'chatMessage');
       expect(emittedMessage).toEqual(chatMessage);
     });
+    describe('Conversation area chat routing', () => {
+      // player (from the outer beforeEach) is in "Name1"; secondPlayer is in "Name2";
+      // outsider is not in any conversation area.
+      // Per-area history (buffering, session cleanup, conversationAreaChatCleared) is owned by the
+      // conversation chat buffer (Task 2.8); these tests cover delivery and access only.
+      let secondPlayerTestData: MockedPlayer;
+      let outsiderTestData: MockedPlayer;
+      let chatAs: Record<'player' | 'second' | 'outsider', (message: ChatMessage) => void>;
+      const makeMessage = (body: string, interactableID?: string): ChatMessage => ({
+        author: player.id,
+        body,
+        dateCreated: new Date(),
+        sid: nanoid(),
+        interactableID,
+      });
+      const startSession = (id: string, topic: string) =>
+        expect(
+          town.addConversationArea({ id, topic, occupants: [], type: 'ConversationArea' }),
+        ).toEqual(true);
+      const chatEmitsTo = (testData: MockedPlayer, message: ChatMessage) =>
+        testData.socket.emit.mock.calls.some(
+          ([eventName, payload]) => eventName === 'chatMessage' && payload === message,
+        );
+
+      beforeEach(async () => {
+        town.initializeFromMap(testingMaps.twoConvOneViewing);
+        secondPlayerTestData = mockPlayer(town.townID);
+        secondPlayerTestData.player = await town.addPlayer(
+          secondPlayerTestData.userName,
+          secondPlayerTestData.socket,
+        );
+        outsiderTestData = mockPlayer(town.townID);
+        outsiderTestData.player = await town.addPlayer(
+          outsiderTestData.userName,
+          outsiderTestData.socket,
+        );
+        outsiderTestData.moveTo(-1, -1);
+
+        playerTestData.moveTo(45, 122); // Inside of "Name1"
+        startSession('Name1', 'first topic');
+        secondPlayerTestData.moveTo(700, 200); // Inside of "Name2"
+        startSession('Name2', 'second topic');
+
+        chatAs = {
+          player: getEventListener(playerTestData.socket, 'chatMessage'),
+          second: getEventListener(secondPlayerTestData.socket, 'chatMessage'),
+          outsider: getEventListener(outsiderTestData.socket, 'chatMessage'),
+        };
+        mockClear(townEmitter);
+      });
+
+      it('Delivers area messages only to occupants, not to the whole town', () => {
+        const message = makeMessage('hi Name1', 'Name1');
+        chatAs.player(message);
+        expect(chatEmitsTo(playerTestData, message)).toBe(true);
+        expect(chatEmitsTo(secondPlayerTestData, message)).toBe(false);
+        expect(chatEmitsTo(outsiderTestData, message)).toBe(false);
+        expect(townEmitter.emit).not.toHaveBeenCalledWith('chatMessage', message);
+      });
+      it('Delivers area messages to every occupant of that area', async () => {
+        const companion = mockPlayer(town.townID);
+        await town.addPlayer(companion.userName, companion.socket);
+        companion.moveTo(50, 130); // Also inside of "Name1"
+        const message = makeMessage('hi both', 'Name1');
+        chatAs.player(message);
+        expect(chatEmitsTo(playerTestData, message)).toBe(true);
+        expect(chatEmitsTo(companion, message)).toBe(true);
+      });
+      it('Keeps each area private from other areas', () => {
+        const toName1 = makeMessage('hi Name1', 'Name1');
+        const toName2 = makeMessage('hi Name2', 'Name2');
+        chatAs.player(toName1);
+        chatAs.second(toName2);
+        expect(chatEmitsTo(playerTestData, toName2)).toBe(false);
+        expect(chatEmitsTo(secondPlayerTestData, toName1)).toBe(false);
+      });
+      it('Never stores area messages in the town-wide log', () => {
+        chatAs.player(makeMessage('hi Name1', 'Name1'));
+        chatAs.second(makeMessage('hi Name2', 'Name2'));
+        expect(town.getChatMessages(undefined)).toEqual([]);
+        expect(town.getChatMessages('Name1')).toEqual([]);
+        expect(town.getChatMessages('Name2')).toEqual([]);
+      });
+      it('Still broadcasts and logs town-wide messages', () => {
+        const message = makeMessage('hi town');
+        chatAs.outsider(message);
+        expect(getLastEmittedEvent(townEmitter, 'chatMessage')).toEqual(message);
+        expect(town.getChatMessages(undefined)).toEqual([message]);
+      });
+      it('Rejects area messages from players who are not occupants of that area', () => {
+        const fromOutsider = makeMessage('sneaky', 'Name1');
+        const fromOtherArea = makeMessage('also sneaky', 'Name1');
+        chatAs.outsider(fromOutsider);
+        chatAs.second(fromOtherArea);
+
+        expect(chatEmitsTo(playerTestData, fromOutsider)).toBe(false);
+        expect(chatEmitsTo(playerTestData, fromOtherArea)).toBe(false);
+        expect(townEmitter.emit).not.toHaveBeenCalledWith('chatMessage', fromOutsider);
+        expect(townEmitter.emit).not.toHaveBeenCalledWith('chatMessage', fromOtherArea);
+        expect(town.getChatMessages(undefined)).toEqual([]);
+      });
+      it('Stops delivering to a player once they leave the area', () => {
+        playerTestData.moveTo(-1, -1); // Leave "Name1"
+        const companion = mockPlayer(town.townID);
+        return town.addPlayer(companion.userName, companion.socket).then(() => {
+          companion.moveTo(700, 210); // Join "Name2"
+          const message = makeMessage('after leaving', 'Name2');
+          getEventListener(companion.socket, 'chatMessage')(message);
+          expect(chatEmitsTo(companion, message)).toBe(true);
+          expect(chatEmitsTo(secondPlayerTestData, message)).toBe(true);
+          expect(chatEmitsTo(playerTestData, message)).toBe(false);
+        });
+      });
+      it('Logs and broadcasts messages for non-conversation interactables town-wide', () => {
+        const message = makeMessage('hi viewing area', 'Name3');
+        chatAs.outsider(message);
+        expect(town.getChatMessages('Name3')).toEqual([message]);
+        expect(getLastEmittedEvent(townEmitter, 'chatMessage')).toEqual(message);
+      });
+    });
   });
   describe('addConversationArea', () => {
     beforeEach(async () => {

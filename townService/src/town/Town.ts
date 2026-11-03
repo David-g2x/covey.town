@@ -21,7 +21,7 @@ import {
   SocketData,
   ViewingArea as ViewingAreaModel,
 } from '../types/CoveyTownSocket';
-import { logError } from '../Utils';
+import { logChatDebug, logError } from '../Utils';
 import ConversationArea from './ConversationArea';
 import ConversationChatBuffer, {
   ConversationChatBufferView,
@@ -120,6 +120,9 @@ export default class Town {
   private _broadcastEmitter: BroadcastOperator<ServerToClientEvents, SocketData>;
 
   private _connectedSockets: Set<CoveyTownSocket> = new Set();
+
+  /* Each connected player's own socket, used to deliver conversation-area chat privately to occupants */
+  private _socketsByPlayerID: Map<string, CoveyTownSocket> = new Map();
 
   private _chatMessages: ChatMessage[] = [];
 
@@ -220,6 +223,7 @@ export default class Town {
     this._players.push(newPlayer);
 
     this._connectedSockets.add(socket);
+    this._socketsByPlayerID.set(newPlayer.id, socket);
 
     // Create a video token for this user to join this town
     newPlayer.videoToken = await this._videoClient.getTokenForTown(this._townID, newPlayer.id);
@@ -233,15 +237,46 @@ export default class Town {
     socket.on('disconnect', () => {
       this._removePlayer(newPlayer);
       this._connectedSockets.delete(socket);
+      this._socketsByPlayerID.delete(newPlayer.id);
     });
 
-    // Set up a listener to forward all chat messages to all clients in the town
+    // Set up a listener to route chat messages.
+    // Messages addressed to a conversation area are private to that area: they are only accepted
+    // from a current occupant and delivered only to occupants. They are NOT stored here: per-area
+    // history belongs to the conversation chat buffer (Task 2.8), which only captures messages the
+    // server has stamped (Task 2.10). In particular they never go into the town-wide log.
+    // Everything else is broadcast to the whole town and logged in the town-wide log.
     socket.on('chatMessage', (message: ChatMessage) => {
+      const preview = JSON.stringify(String(message.body ?? '').slice(0, 40));
+      const conversationArea = this._findConversationArea(message.interactableID);
+      if (conversationArea) {
+        if (!conversationArea.occupants.includes(newPlayer)) {
+          logChatDebug(
+            `town=${this._townID} from=${newPlayer.userName} body=${preview} -> REJECTED: ` +
+              `sender is not an occupant of area "${conversationArea.id}"`,
+          );
+          return;
+        }
+        conversationArea.occupants.forEach(occupant =>
+          this._socketsByPlayerID.get(occupant.id)?.emit('chatMessage', message),
+        );
+        logChatDebug(
+          `town=${this._townID} from=${newPlayer.userName} body=${preview} -> area "${conversationArea.id}", ` +
+            `delivered to ${conversationArea.occupants.length} occupants`,
+        );
+        return;
+      }
       this._broadcastEmitter.emit('chatMessage', message);
       this._chatMessages.push(message);
       if (this._chatMessages.length > 200) {
         this._chatMessages.shift();
       }
+      logChatDebug(
+        `town=${this._townID} from=${newPlayer.userName} body=${preview} -> town-wide log` +
+          ` (interactableID=${message.interactableID ?? 'none'}, ${
+            this._chatMessages.length
+          } msgs)`,
+      );
     });
 
     // Register an event listener for the client socket: if the client updates their
@@ -421,6 +456,11 @@ export default class Town {
       area.occupants.forEach(eachOccupant => this._onInteractableEntry(area, eachOccupant));
     }
     this._broadcastEmitter.emit('interactableUpdate', area.toModel());
+    const topicText = JSON.stringify(area.topic);
+    logChatDebug(
+      `town=${this._townID} area "${area.id}" topic set (topic=${topicText}, ` +
+        `${area.occupants.length} occupants)`,
+    );
     return true;
   }
 
@@ -480,11 +520,43 @@ export default class Town {
   }
 
   /**
-   * Retrieves all chat messages, optionally filtered by interactableID
+   * Retrieves all chat messages, optionally filtered by interactableID.
+   *
+   * Conversation-area messages are never kept in the town-wide log (see the chatMessage handler), so
+   * this returns an empty list for a conversation area. Per-area history is owned by the conversation
+   * chat buffer (Task 2.8) and is populated with server-stamped messages by Task 2.10.
+   *
    * @param interactableID optional interactableID to filter by
    */
   public getChatMessages(interactableID: string | undefined) {
-    return this._chatMessages.filter(eachMessage => eachMessage.interactableID === interactableID);
+    const conversationArea = this._findConversationArea(interactableID);
+    if (conversationArea) {
+      logChatDebug(
+        `town=${this._townID} history for area "${conversationArea.id}": none kept in the town-wide log`,
+      );
+      return [];
+    }
+    const filtered = this._chatMessages.filter(
+      eachMessage => eachMessage.interactableID === interactableID,
+    );
+    logChatDebug(
+      `town=${this._townID} history for interactableID=${interactableID ?? 'none'}: ${
+        filtered.length
+      } msgs from town-wide log`,
+    );
+    return filtered;
+  }
+
+  /**
+   * Finds the conversation area with the given ID, if there is one
+   * @param interactableID ID to look up; undefined never matches
+   */
+  private _findConversationArea(interactableID: string | undefined): ConversationArea | undefined {
+    if (interactableID === undefined) {
+      return undefined;
+    }
+    const area = this._interactables.find(eachArea => eachArea.id === interactableID);
+    return area instanceof ConversationArea ? area : undefined;
   }
 
   /**
