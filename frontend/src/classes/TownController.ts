@@ -836,20 +836,28 @@ export function useActiveConversationAreas(): ConversationAreaController[] {
  * Membership is derived from each area's occupants list, which the townService manages: this matches the
  * server's rule for who may send to, receive from, and read the history of a conversation area's chat.
  *
- * Note: ConversationAreaController emits occupantsChange/topicChange BEFORE updating its own fields,
- * so the listeners here use the event arguments rather than reading the controller.
+ * Note on event ordering, which the listeners below depend on:
+ *  - occupantsChange is emitted BEFORE the controller stores the new occupants (see
+ *    InteractableAreaController's occupants setter), so its listener must use the event argument;
+ *    reading eachArea.occupants there would still return the old list.
+ *  - topicChange is emitted AFTER the controller stores the new topic (see ConversationAreaController's
+ *    topic setter), so reading eachArea.topic inside the occupantsChange listener is safe. Do not move
+ *    that assignment after the emit: it would bring back the "(No topic)" bug for the player who set it.
  *
  * This hook relies on the TownControllerContext.
  */
 export function useOurConversationArea(): ConversationAreaController | undefined {
   const townController = useTownController();
-  const [ourArea, setOurArea] = useState<ConversationAreaController | undefined>(() =>
-    townController.conversationAreas.find(
-      eachArea =>
-        eachArea.topic !== undefined &&
-        eachArea.occupants.some(eachOccupant => eachOccupant.id === townController.userID),
-    ),
+  const findOurArea = useCallback(
+    () =>
+      townController.conversationAreas.find(
+        eachArea =>
+          eachArea.topic !== undefined &&
+          eachArea.occupants.some(eachOccupant => eachOccupant.id === townController.userID),
+      ),
+    [townController],
   );
+  const [ourArea, setOurArea] = useState<ConversationAreaController | undefined>(findOurArea);
   useEffect(() => {
     const unsubscribers = townController.conversationAreas.map(eachArea => {
       const isUs = (eachOccupant: PlayerController) => eachOccupant.id === townController.userID;
@@ -874,8 +882,11 @@ export function useOurConversationArea(): ConversationAreaController | undefined
         eachArea.removeListener('topicChange', onTopicChange);
       };
     });
+    // Re-sync after subscribing, in case an area changed between the first render and this effect
+    // (or townController changed), since no event would be delivered for that change
+    setOurArea(findOurArea());
     return () => unsubscribers.forEach(unsubscribe => unsubscribe());
-  }, [townController]);
+  }, [townController, findOurArea]);
   return ourArea;
 }
 
