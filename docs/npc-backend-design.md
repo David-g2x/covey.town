@@ -154,7 +154,8 @@ There are no rooms. The `Objects` layer contains:
 
 The map also has two transporters ("Stairs to basement" / "Stairs Up"), a spawn point and
 two unnamed objects. The only hint of rooms is in the area names ("Foyer…", "Basement…"), so
-`ActivityLocation.zone` needs an explicit area-to-room config (Task 2.7 (#22)).
+`ActivityLocation.zone` needs an explicit area-to-room config (built in Task 2.7 (#22),
+below).
 
 **Map bug: "Tic Tac Toe 2"** is created as a conversation area, so it can never host a game.
 Once someone sets a topic there, it shows up in recommendations as a conversation called
@@ -292,7 +293,9 @@ POST /towns/{townID}/npcs/{npcID}/catchUp  body CatchUpRequest -> CatchUpRespons
 Both routes require:
 - a valid `X-Session-Token` (the player must be in the town);
 - the player to be **within 3 tiles of the NPC**;
-- the area to be **in the NPC's room** (using the area-to-room config from Task 2.7 (#22)).
+- the area to be **served by the NPC** (`areasServedBy`, from the Task 2.7 (#22) config
+  below). That helper currently returns every zone, so catch-up covers the whole town until
+  the team narrows it; see "The two open decisions".
 
 ### Status to Story 3 conditions of satisfaction
 
@@ -388,6 +391,99 @@ The middleware now lives in `townService/src/lib/errorHandler.ts` (`Server.ts` j
 Order matters: all three are `Error` subclasses, so the most specific case has to come first.
 The middleware was moved out of `Server.ts` because importing that module starts a listening
 server, which makes it untestable; `errorHandler.test.ts` covers each row above.
+
+## Task 2.7: Area-to-zone configuration loader
+
+User Story 3: the guide needs to say *where* an activity is, and which areas it may talk
+about at all. The tilemap has no room concept, so that knowledge lives in a config file
+instead of in code or in the map.
+
+### Where it lives
+
+| File | Purpose |
+| --- | --- |
+| `townService/src/town/npc/areaConfig.json` | the data: zones, NPCs, exclusions |
+| `townService/src/town/npc/NpcAreaConfig.ts` | types, validation, and the lookups |
+| `townService/src/town/npc/NpcAreaConfig.test.ts` | tests, including a check against the real tilemap |
+
+Server-side only. The tilemap is never edited to add zones.
+
+### Format
+
+```jsonc
+{
+  "notes": "...ignored by the loader, read by whoever edits the file...",
+  "mapFile": "frontend/public/assets/tilemaps/indoors.json",
+  "zones":  [{ "name": "Foyer", "areas": ["Foyer Table 1", "..."] }],
+  "npcs":   [{ "id": "town-guide", "spawnZone": "Basement", "servesZones": ["Foyer", "Basement"] }],
+  "excludedAreas": ["Tic Tac Toe 2"]
+}
+```
+
+`mapFile` says which tilemap the file describes, and is matched against the path a town was
+built from by suffix, so `../frontend/public/assets/tilemaps/indoors.json` matches. The real
+`indoors.json` has 14 interactable areas: the seven Foyer tables in **Foyer**, and
+`Basement Dining Table 1`, `Basement TV`, `Connect Four 1`, `Connect Four 2`, `Fish tank`,
+`Tic Tac Toe 1` and `Tic Tac Toe 2` in **Basement**.
+
+The guide spawns in the **Basement**, because that is where players spawn: the map's
+`Spawn Point` sits at (3111, 855), among `Connect Four 1`/`2`, `Fish tank`, `Basement TV`,
+`Tic Tac Toe 1` and `Basement Dining Table 1`. The Foyer tables are about 2000px west of it,
+at y≈1104.
+
+### Loading and validation
+
+`Town.initializeFromMap(map, mapFilePath?)` resolves the config right after it builds the
+areas, so a config that disagrees with the map stops **town creation** with a clear message
+instead of failing later inside a guide conversation. `TownsStore.createTown` passes the map
+path it just read.
+
+`loadAreaConfig` throws when the config describes this map but is wrong:
+
+| Condition | Example message |
+| --- | --- |
+| not a JSON object, or a missing/empty `mapFile`, `zones` or `npcs` | `expected a JSON object` |
+| a zone names an area the tilemap does not have | `zone "Foyer" lists area "Nowhere", which the tilemap does not contain` |
+| one area in two zones | `area "Area A" is in two zones: "North" and "South"` |
+| two zones with the same name | `zone "North" is defined twice` |
+| an NPC spawning in or serving an unknown zone | `npc "town-guide" serves unknown zone "Atlantis"` |
+| two NPCs sharing an id | `npc id "guide" is used twice` |
+
+It *warns* rather than throwing when a map area is in no zone (the guide simply never
+mentions it) and when `excludedAreas` names an area the map does not have (most likely a
+typo). Neither should stop a town from starting.
+
+**Fallback.** A town built from any other map — the synthetic maps in `Town.test.ts`, or
+`testData/indoors.json`, whose areas differ from the real map's — gets one zone named `Town`
+holding every area, served by `town-guide`. This is why tests can create towns from any map
+without a config. `NpcAreaConfig.isFallback` says which case a town is in.
+
+### Lookups
+
+| Method | Returns |
+| --- | --- |
+| `zoneForArea(areaID)` | the zone name for `ActivityLocation.zone`, or `undefined` if no zone holds it |
+| `areasServedBy(npcID)` | every area of every zone that NPC serves, minus `excludedAreas` |
+| `spawnZoneFor(npcID)` | the zone the NPC spawns in and patrols |
+
+`areasServedBy` is the gate for the catch-up list; `zoneForArea` fills in
+`ActivityLocation.zone`. Both NPC lookups throw on an unknown NPC id, which would be a bug
+rather than bad data.
+
+### The two open decisions
+
+Both are data, so flipping them is a one-line edit to `areaConfig.json` with no code change
+and no new deploy of logic:
+
+1. **Does catch-up cover the whole town, or only the guide's room?** Today
+   `"servesZones": ["Foyer", "Basement"]` means the whole town. For the guide's room only,
+   change it to `["Basement"]` — the guide's room is the Basement, where it spawns — and
+   `areasServedBy` then returns just the basement areas.
+2. **"Tic Tac Toe 2"** (the map bug: a game area typed as a `ConversationArea`). It stays
+   zoned with the rest of the basement, so validation stays honest about what the map
+   contains, but it is now in `excludedAreas`, so the guide does not offer a broken game as
+   if it were a conversation. That is a stopgap: the real fix is to change the object's type
+   to `GameArea` in the tilemap and drop it from `excludedAreas`.
 
 ## Task 2.8: Per-area chat buffer (#23)
 

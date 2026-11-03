@@ -29,6 +29,7 @@ import ConversationChatBuffer, {
 } from './ConversationChatBuffer';
 import GameAreaFactory from './games/GameAreaFactory';
 import InteractableArea from './InteractableArea';
+import NpcAreaConfig, { fallbackAreaConfig, loadAreaConfig } from './npc/NpcAreaConfig';
 import { resolveNpcConfig } from './NpcConfig';
 import ViewingArea from './ViewingArea';
 
@@ -80,6 +81,15 @@ export default class Town {
   }
 
   /**
+   * This town's area-to-zone map, used to tell a player which part of the town an activity is
+   * in and which areas the guide may mention. Set when the town reads its tilemap; a town with
+   * no areas yet has the empty fallback.
+   */
+  get npcAreaConfig(): NpcAreaConfig {
+    return this._npcAreaConfig;
+  }
+
+  /**
    * This town's AI Town Guide configuration. Server-side only: clients receive the public
    * `NpcModel` instead.
    *
@@ -115,6 +125,9 @@ export default class Town {
   private _socketsByPlayerID: Map<string, CoveyTownSocket> = new Map();
 
   private _chatMessages: ChatMessage[] = [];
+
+  /** Area-to-zone map for this town's tilemap; replaced by initializeFromMap */
+  private _npcAreaConfig: NpcAreaConfig = fallbackAreaConfig([]);
 
   /** Resolved configuration of this town's AI Town Guide; never sent to clients as-is */
   private _npcConfig: NpcConfig;
@@ -623,11 +636,16 @@ export default class Town {
    * In the map file, each object is identified with a name. Names must be unique. Each object also has
    * some kind of geometry that establishes where the object is on the map. Objects must not overlap.
    *
+   * Also resolves this town's NPC area config, so that a config that disagrees with the map
+   * fails here, at town creation, rather than later inside a guide conversation.
+   *
    * @param mapFile the map file to read in, defaults to the "indoors" map in the frontend
-   * @throws Error if there is no layer named "Objects" in the map, if the objects overlap or if object
-   *  names are not unique
+   * @param mapFilePath path the map was read from, used to pick its area config. Omit it for a
+   *  map built in memory: every area then goes in a single fallback zone.
+   * @throws Error if there is no layer named "Objects" in the map, if the objects overlap, if
+   *  object names are not unique, or if this map's area config is invalid
    */
-  public initializeFromMap(map: ITiledMap) {
+  public initializeFromMap(map: ITiledMap, mapFilePath?: string) {
     const objectLayer = map.layers.find(
       eachLayer => eachLayer.name === 'Objects',
     ) as ITiledMapObjectLayer;
@@ -655,6 +673,10 @@ export default class Town {
       .concat(conversationAreas)
       .concat(gameAreas);
     this._validateInteractables();
+    this._npcAreaConfig = loadAreaConfig(
+      mapFilePath,
+      this._interactables.map(eachInteractable => eachInteractable.id),
+    );
   }
 
   private _validateInteractables() {

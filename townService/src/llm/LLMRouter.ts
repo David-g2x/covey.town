@@ -1,14 +1,14 @@
 import Express from 'express';
 import TownsStore from '../lib/TownsStore';
 import { ChatMessage, ClaudeError, StreamReply, streamClaudeReply } from './ClaudeClient';
+import { buildSystemPrompt } from './PromptBuilder';
 
 export const MAX_MESSAGES = 20;
 export const MAX_MESSAGE_LENGTH = 2000;
 export const FALLBACK_MESSAGE = 'I lost my train of thought! Ask me again in a moment.';
 
-// Placeholder until the dynamic prompt engine (Task 2.2) builds this from the town's NPC config
-const BASE_SYSTEM_PROMPT =
-  'You are a friendly NPC in Covey.Town, a virtual 2D meeting space. Keep replies short and helpful.';
+// Uses the default NPC config until the route knows which town it serves (Task 2.3)
+const SYSTEM_PROMPT = buildSystemPrompt();
 
 /**
  * Validates the conversation sent by the client, returning the messages or an error message.
@@ -94,7 +94,7 @@ export default function createLLMRouter(
     res.on('close', () => abortController.abort());
 
     try {
-      for await (const token of streamReply(BASE_SYSTEM_PROMPT, messages, {
+      for await (const token of streamReply(SYSTEM_PROMPT, messages, {
         signal: abortController.signal,
       })) {
         sendEvent(res, 'token', { token });
