@@ -14,6 +14,8 @@ import {
   InteractableCommand,
   InteractableCommandBase,
   InteractableID,
+  NpcActivityState,
+  NpcModel,
   NpcConfig,
   NpcConfigInput,
   PlayerLocation,
@@ -29,6 +31,7 @@ import ConversationChatBuffer, {
 } from './ConversationChatBuffer';
 import GameAreaFactory from './games/GameAreaFactory';
 import InteractableArea from './InteractableArea';
+import Npc from './Npc';
 import NpcAreaConfig, { fallbackAreaConfig, loadAreaConfig } from './npc/NpcAreaConfig';
 import { resolveNpcConfig } from './NpcConfig';
 import ViewingArea from './ViewingArea';
@@ -126,6 +129,9 @@ export default class Town {
 
   private _chatMessages: ChatMessage[] = [];
 
+  /** Runtime state, initialized separately from the town's creation-time configuration. */
+  private _npc?: Npc;
+
   /** Area-to-zone map for this town's tilemap; replaced by initializeFromMap */
   private _npcAreaConfig: NpcAreaConfig = fallbackAreaConfig([]);
 
@@ -214,6 +220,36 @@ export default class Town {
       this._conversationChatBuffer.clear(area.id);
       this._broadcastEmitter.emit('conversationAreaChatCleared', area.id);
     }
+  }
+
+  /**
+   * Initializes the NPC's server-defined runtime state. Configuration belongs to the town.
+   */
+  public initializeNpc(model: Pick<NpcModel, 'id' | 'location' | 'state'>): void {
+    if (this._npc) {
+      throw new Error('NPC has already been initialized for this town');
+    }
+
+    this._npc = new Npc(model);
+  }
+
+  /**
+   * Combines the town's configuration with a copy of the NPC's runtime state.
+   */
+  public get npc(): NpcModel | undefined {
+    return this._npc?.toModel(this._npcConfig);
+  }
+
+  /**
+   * Stores the NPC's latest server-calculated position and movement state.
+   */
+  public updateNpcMovement(location: PlayerLocation, state: NpcActivityState): void {
+    if (!this._npc) {
+      throw new Error('Town has not initialized NPC');
+    }
+
+    this._npc.updateMovement(location, state);
+    // TODO (#27): Broadcast the updated NPC state to players in this town.
   }
 
   /**
