@@ -13,6 +13,9 @@ import {
   Interactable,
   InteractableCommand,
   InteractableCommandBase,
+  InteractableID,
+  NpcConfig,
+  NpcConfigInput,
   PlayerLocation,
   ServerToClientEvents,
   SocketData,
@@ -20,9 +23,14 @@ import {
 } from '../types/CoveyTownSocket';
 import { logError } from '../Utils';
 import ConversationArea from './ConversationArea';
+import ConversationChatBuffer, {
+  ConversationChatBufferView,
+  StampedChatMessage,
+} from './ConversationChatBuffer';
 import GameAreaFactory from './games/GameAreaFactory';
 import InteractableArea from './InteractableArea';
 import NpcAreaConfig, { fallbackAreaConfig, loadAreaConfig } from './npc/NpcAreaConfig';
+import { resolveNpcConfig } from './NpcConfig';
 import ViewingArea from './ViewingArea';
 
 /**
@@ -81,6 +89,16 @@ export default class Town {
     return this._npcAreaConfig;
   }
 
+  /**
+   * This town's AI Town Guide configuration. Server-side only: clients receive the public
+   * `NpcModel` instead.
+   *
+   * @returns a copy, so that callers can not modify this town's stored configuration
+   */
+  get npcConfig(): NpcConfig {
+    return { ...this._npcConfig };
+  }
+
   /** The list of players currently in the town * */
   private _players: Player[] = [];
 
@@ -108,11 +126,51 @@ export default class Town {
   /** Area-to-zone map for this town's tilemap; replaced by initializeFromMap */
   private _npcAreaConfig: NpcAreaConfig = fallbackAreaConfig([]);
 
+  /** Resolved configuration of this town's AI Town Guide; never sent to clients as-is */
+  private _npcConfig: NpcConfig;
+
+  private _conversationChatBuffer: ConversationChatBuffer;
+
+  /**
+   * Per-area text chat history, used to build catch-up summaries.
+   *
+   * Read-only: the session lifecycle is driven from this town's interactable entry and exit
+   * paths, so `startSession`, `clear`, `recordEntry` and `recordExit` are not reachable from
+   * outside. Messages go in through `captureStampedMessage`.
+   */
+  get conversationChatBuffer(): ConversationChatBufferView {
+    return this._conversationChatBuffer;
+  }
+
+  /**
+   * Records a message the **server** stamped against its conversation area, if that area has a
+   * live chat session.
+   *
+   * Task 2.10 (#25) calls this from the `chatMessage` socket handler, so it never throws: a
+   * message can legitimately arrive for an area with no session (a conversation area whose
+   * topic was never set, a viewing or game area, or an area that emptied and was cleared
+   * between the client sending and the server receiving), and socket.io does not catch an
+   * exception thrown inside a handler.
+   *
+   * @param areaID the area the message was sent in
+   * @param message a message whose author and timestamp the server set; never a client payload
+   * @returns true if the message was kept, false if it was dropped for having no session
+   */
+  public captureStampedMessage(areaID: InteractableID, message: StampedChatMessage): boolean {
+    if (!this._conversationChatBuffer.hasSession(areaID)) {
+      return false;
+    }
+    this._conversationChatBuffer.captureMessage(areaID, message);
+    return true;
+  }
+
   constructor(
     friendlyName: string,
     isPubliclyListed: boolean,
     townID: string,
     broadcastEmitter: BroadcastOperator<ServerToClientEvents, SocketData>,
+    npcConfig?: NpcConfigInput,
+    clock: () => number = Date.now,
   ) {
     this._townID = townID;
     this._capacity = 50;
@@ -120,6 +178,35 @@ export default class Town {
     this._isPubliclyListed = isPubliclyListed;
     this._friendlyName = friendlyName;
     this._broadcastEmitter = broadcastEmitter;
+    this._npcConfig = resolveNpcConfig(npcConfig);
+    this._conversationChatBuffer = new ConversationChatBuffer(clock);
+  }
+
+  /**
+   * Records that a player entered an area, if it is a conversation area with a live session.
+   * Call after the area's occupants have been updated.
+   */
+  private _onInteractableEntry(area: InteractableArea, player: Player): void {
+    if (area instanceof ConversationArea) {
+      this._conversationChatBuffer.recordEntry(area.id, player.id);
+    }
+  }
+
+  /**
+   * Records that a player left an area and, when that was the area's last occupant, ends the
+   * session: the history is deleted and every client is told the area's chat was cleared.
+   *
+   * Call *after* `area.remove(player)`, so that the occupant count is up to date.
+   */
+  private _onInteractableExit(area: InteractableArea, player: Player): void {
+    if (!(area instanceof ConversationArea)) {
+      return;
+    }
+    this._conversationChatBuffer.recordExit(area.id, player.id);
+    if (area.occupants.length === 0 && this._conversationChatBuffer.hasSession(area.id)) {
+      this._conversationChatBuffer.clear(area.id);
+      this._broadcastEmitter.emit('conversationAreaChatCleared', area.id);
+    }
   }
 
   /**
@@ -262,12 +349,14 @@ export default class Town {
       if (prevInteractable) {
         // Remove from old area
         prevInteractable.remove(player);
+        this._onInteractableExit(prevInteractable, player);
       }
       const newInteractable = this._interactables.find(
         eachArea => eachArea.isActive && eachArea.contains(location),
       );
       if (newInteractable) {
         newInteractable.add(player);
+        this._onInteractableEntry(newInteractable, player);
       }
       location.interactableID = newInteractable?.id;
     } else {
@@ -291,6 +380,7 @@ export default class Town {
     );
     if (area) {
       area.remove(player);
+      this._onInteractableExit(area, player);
     }
   }
 
@@ -320,6 +410,16 @@ export default class Town {
     }
     area.topic = conversationArea.topic;
     area.addPlayersWithinBounds(this._players);
+    // Setting the topic starts a chat session. Players already standing in the area entered at
+    // the same moment, so their catch-up window is empty: they have not missed anything.
+    //
+    // Only when somebody is actually inside: a topic set on an empty area can never be joined,
+    // because _updatePlayerLocation only lets players into an area that already has occupants.
+    // Starting a session there would leave one that no exit could ever clear.
+    if (area.occupants.length > 0) {
+      this._conversationChatBuffer.startSession(area.id);
+      area.occupants.forEach(eachOccupant => this._onInteractableEntry(area, eachOccupant));
+    }
     this._broadcastEmitter.emit('interactableUpdate', area.toModel());
     return true;
   }
