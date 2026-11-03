@@ -521,11 +521,16 @@ session there could never be cleared by an exit.
 | a player leaves an area (`_updatePlayerLocation`, `_removePlayerFromInteractable`) | `recordExit` |
 | the last occupant leaves | `clear`, then emit `conversationAreaChatCleared(areaID)` once |
 
-**Message capture is deliberately not wired.** Task 2.10 (#25) calls
+**Message capture is wired by Task 2.10 (#25).** The `chatMessage` socket handler first
+rebuilds every incoming message on the server (`Town._stampChatMessage`): `author` becomes the
+sender's session `userName`, `dateCreated` becomes the town clock, and only `body`, `sid` and
+`interactableID` are kept from the client. A message for a conversation area is accepted only
+if the sender is physically in it (an occupant **and** `player.location.interactableID`
+matches). The handler then delivers the stamped copy to the area's occupants and calls
 `town.captureStampedMessage(areaID, stampedMessage)` with a `StampedChatMessage` —
-`{ author, playerID, body, timestamp }` — whose `author` and `timestamp` the **server** set.
-The existing `chatMessage` socket payload must never be passed in: its author and time come
-from the client and can be faked.
+`{ author, playerID, body, timestamp }`. The raw client payload is never passed in: its author
+and time can be faked. Stamping uses the same injectable clock as the buffer, so message
+timestamps and entry times are comparable.
 
 **`captureStampedMessage` never throws; it returns `false` instead.** #25 calls it from the
 `chatMessage` socket handler, and socket.io does not catch exceptions thrown inside a handler:

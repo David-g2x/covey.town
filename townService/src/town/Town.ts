@@ -134,6 +134,9 @@ export default class Town {
 
   private _conversationChatBuffer: ConversationChatBuffer;
 
+  /** Server clock, shared with the chat buffer so stamped times and entry times agree */
+  private readonly _clock: () => number;
+
   /**
    * Per-area text chat history, used to build catch-up summaries.
    *
@@ -182,6 +185,7 @@ export default class Town {
     this._friendlyName = friendlyName;
     this._broadcastEmitter = broadcastEmitter;
     this._npcConfig = resolveNpcConfig(npcConfig);
+    this._clock = clock;
     this._conversationChatBuffer = new ConversationChatBuffer(clock);
   }
 
@@ -246,20 +250,36 @@ export default class Town {
     // history belongs to the conversation chat buffer (Task 2.8), which only captures messages the
     // server has stamped (Task 2.10). In particular they never go into the town-wide log.
     // Everything else is broadcast to the whole town and logged in the town-wide log.
-    socket.on('chatMessage', (message: ChatMessage) => {
-      const preview = JSON.stringify(String(message.body ?? '').slice(0, 40));
+    socket.on('chatMessage', (rawMessage: ChatMessage) => {
+      // Re-stamp every message on the server first (author and time), so nothing the client
+      // claims about who sent it or when is stored, buffered or forwarded.
+      const message = this._stampChatMessage(newPlayer, rawMessage);
+      if (!message) {
+        logChatDebug(
+          `town=${this._townID} from=${newPlayer.userName} -> REJECTED: malformed message`,
+        );
+        return;
+      }
+      const preview = JSON.stringify(message.body.slice(0, 40));
       const conversationArea = this._findConversationArea(message.interactableID);
       if (conversationArea) {
-        if (!conversationArea.occupants.includes(newPlayer)) {
+        if (!this._isPhysicallyIn(newPlayer, conversationArea)) {
           logChatDebug(
             `town=${this._townID} from=${newPlayer.userName} body=${preview} -> REJECTED: ` +
-              `sender is not an occupant of area "${conversationArea.id}"`,
+              `sender is not physically in area "${conversationArea.id}"`,
           );
           return;
         }
         conversationArea.occupants.forEach(occupant =>
           this._socketsByPlayerID.get(occupant.id)?.emit('chatMessage', message),
         );
+        // Never throws: a message for an area with no live session is simply not buffered
+        this.captureStampedMessage(conversationArea.id, {
+          author: message.author,
+          playerID: newPlayer.id,
+          body: message.body,
+          timestamp: new Date(message.dateCreated).getTime(),
+        });
         logChatDebug(
           `town=${this._townID} from=${newPlayer.userName} body=${preview} -> area "${conversationArea.id}", ` +
             `delivered to ${conversationArea.occupants.length} occupants`,
@@ -551,6 +571,42 @@ export default class Town {
    * Finds the conversation area with the given ID, if there is one
    * @param interactableID ID to look up; undefined never matches
    */
+  /**
+   * Builds the message the server will actually store and forward, from one a client sent.
+   *
+   * The sender's identity and the time come from the server, never the client:
+   *  - `author` is the sender's userName from their session
+   *  - `dateCreated` is the server clock when the message arrived
+   * Only `body`, `sid` and `interactableID` are taken from the client (`interactableID` is
+   * validated by the caller). A new object is built, so no other client-supplied properties
+   * are stored or forwarded, and the client's object is never modified.
+   *
+   * @param sender the player whose socket the message arrived on
+   * @param raw the message as the client sent it
+   * @returns the stamped message, or undefined if it is malformed (body is not a string)
+   */
+  private _stampChatMessage(sender: Player, raw: ChatMessage): ChatMessage | undefined {
+    if (!raw || typeof raw.body !== 'string') {
+      return undefined;
+    }
+    return {
+      author: sender.userName,
+      sid: typeof raw.sid === 'string' && raw.sid.length > 0 ? raw.sid : nanoid(),
+      body: raw.body,
+      dateCreated: new Date(this._clock()),
+      interactableID: typeof raw.interactableID === 'string' ? raw.interactableID : undefined,
+    };
+  }
+
+  /**
+   * Whether a player is physically in a conversation area right now: they must be one of its
+   * occupants AND their server-tracked location must point at it. The server maintains both
+   * from movement updates; requiring both guards against either one drifting out of sync.
+   */
+  private _isPhysicallyIn(player: Player, area: ConversationArea): boolean {
+    return area.occupants.includes(player) && player.location.interactableID === area.id;
+  }
+
   private _findConversationArea(interactableID: string | undefined): ConversationArea | undefined {
     if (interactableID === undefined) {
       return undefined;

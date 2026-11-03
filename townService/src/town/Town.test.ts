@@ -593,7 +593,7 @@ describe('Town', () => {
     it('Forwards chat messages to all players in the same town', async () => {
       const chatHandler = getEventListener(playerTestData.socket, 'chatMessage');
       const chatMessage: ChatMessage = {
-        author: player.id,
+        author: player.userName,
         body: 'Test message',
         dateCreated: new Date(),
         sid: 'test message id',
@@ -601,19 +601,23 @@ describe('Town', () => {
 
       chatHandler(chatMessage);
 
+      // The server forwards its own stamped copy, so the time is the server's
       const emittedMessage = getLastEmittedEvent(townEmitter, 'chatMessage');
-      expect(emittedMessage).toEqual(chatMessage);
+      expect(emittedMessage).toEqual({
+        ...chatMessage,
+        dateCreated: expect.any(Date),
+        interactableID: undefined,
+      });
     });
     describe('Conversation area chat routing', () => {
       // player (from the outer beforeEach) is in "Name1"; secondPlayer is in "Name2";
       // outsider is not in any conversation area.
-      // Per-area history (buffering, session cleanup, conversationAreaChatCleared) is owned by the
-      // conversation chat buffer (Task 2.8); these tests cover delivery and access only.
+      // The server forwards its own stamped copy of each message, so messages are matched by sid.
       let secondPlayerTestData: MockedPlayer;
       let outsiderTestData: MockedPlayer;
       let chatAs: Record<'player' | 'second' | 'outsider', (message: ChatMessage) => void>;
       const makeMessage = (body: string, interactableID?: string): ChatMessage => ({
-        author: player.id,
+        author: player.userName,
         body,
         dateCreated: new Date(),
         sid: nanoid(),
@@ -623,10 +627,20 @@ describe('Town', () => {
         expect(
           town.addConversationArea({ id, topic, occupants: [], type: 'ConversationArea' }),
         ).toEqual(true);
+      const sids = (messages: ChatMessage[]) => messages.map(eachMessage => eachMessage.sid);
+      const chatPayloadsTo = (testData: MockedPlayer): ChatMessage[] =>
+        testData.socket.emit.mock.calls
+          .filter(([eventName]) => eventName === 'chatMessage')
+          .map(([, payload]) => payload as ChatMessage);
       const chatEmitsTo = (testData: MockedPlayer, message: ChatMessage) =>
-        testData.socket.emit.mock.calls.some(
-          ([eventName, payload]) => eventName === 'chatMessage' && payload === message,
-        );
+        chatPayloadsTo(testData).some(payload => payload.sid === message.sid);
+      const townBroadcasts = (): ChatMessage[] =>
+        townEmitter.emit.mock.calls
+          .filter(([eventName]) => eventName === 'chatMessage')
+          .map(([, payload]) => payload as ChatMessage);
+      /** What an area's chat buffer holds, read as someone who was never in the area */
+      const buffered = (areaID: string) =>
+        town.conversationChatBuffer.getWindow(areaID, nanoid(), Date.now() + 1000)?.messages ?? [];
 
       beforeEach(async () => {
         town.initializeFromMap(testingMaps.twoConvOneViewing);
@@ -661,7 +675,7 @@ describe('Town', () => {
         expect(chatEmitsTo(playerTestData, message)).toBe(true);
         expect(chatEmitsTo(secondPlayerTestData, message)).toBe(false);
         expect(chatEmitsTo(outsiderTestData, message)).toBe(false);
-        expect(townEmitter.emit).not.toHaveBeenCalledWith('chatMessage', message);
+        expect(townBroadcasts()).toEqual([]);
       });
       it('Delivers area messages to every occupant of that area', async () => {
         const companion = mockPlayer(town.townID);
@@ -690,8 +704,8 @@ describe('Town', () => {
       it('Still broadcasts and logs town-wide messages', () => {
         const message = makeMessage('hi town');
         chatAs.outsider(message);
-        expect(getLastEmittedEvent(townEmitter, 'chatMessage')).toEqual(message);
-        expect(town.getChatMessages(undefined)).toEqual([message]);
+        expect(sids(townBroadcasts())).toEqual([message.sid]);
+        expect(sids(town.getChatMessages(undefined))).toEqual([message.sid]);
       });
       it('Rejects area messages from players who are not occupants of that area', () => {
         const fromOutsider = makeMessage('sneaky', 'Name1');
@@ -701,27 +715,191 @@ describe('Town', () => {
 
         expect(chatEmitsTo(playerTestData, fromOutsider)).toBe(false);
         expect(chatEmitsTo(playerTestData, fromOtherArea)).toBe(false);
-        expect(townEmitter.emit).not.toHaveBeenCalledWith('chatMessage', fromOutsider);
-        expect(townEmitter.emit).not.toHaveBeenCalledWith('chatMessage', fromOtherArea);
+        expect(townBroadcasts()).toEqual([]);
         expect(town.getChatMessages(undefined)).toEqual([]);
+        expect(buffered('Name1')).toEqual([]);
       });
-      it('Stops delivering to a player once they leave the area', () => {
+      it('Rejects area messages when the sender is listed as an occupant but is not located there', () => {
+        // Simulate the occupants list and the server-tracked location disagreeing
+        player.location.interactableID = 'Name2';
+        const message = makeMessage('out of sync', 'Name1');
+        chatAs.player(message);
+        expect(chatEmitsTo(playerTestData, message)).toBe(false);
+        expect(buffered('Name1')).toEqual([]);
+      });
+      it('Stops delivering to a player once they leave the area', async () => {
         playerTestData.moveTo(-1, -1); // Leave "Name1"
         const companion = mockPlayer(town.townID);
-        return town.addPlayer(companion.userName, companion.socket).then(() => {
-          companion.moveTo(700, 210); // Join "Name2"
-          const message = makeMessage('after leaving', 'Name2');
-          getEventListener(companion.socket, 'chatMessage')(message);
-          expect(chatEmitsTo(companion, message)).toBe(true);
-          expect(chatEmitsTo(secondPlayerTestData, message)).toBe(true);
-          expect(chatEmitsTo(playerTestData, message)).toBe(false);
-        });
+        await town.addPlayer(companion.userName, companion.socket);
+        companion.moveTo(700, 210); // Join "Name2"
+        const message = makeMessage('after leaving', 'Name2');
+        getEventListener(companion.socket, 'chatMessage')(message);
+        expect(chatEmitsTo(companion, message)).toBe(true);
+        expect(chatEmitsTo(secondPlayerTestData, message)).toBe(true);
+        expect(chatEmitsTo(playerTestData, message)).toBe(false);
       });
       it('Logs and broadcasts messages for non-conversation interactables town-wide', () => {
         const message = makeMessage('hi viewing area', 'Name3');
         chatAs.outsider(message);
-        expect(town.getChatMessages('Name3')).toEqual([message]);
-        expect(getLastEmittedEvent(townEmitter, 'chatMessage')).toEqual(message);
+        expect(sids(town.getChatMessages('Name3'))).toEqual([message.sid]);
+        expect(sids(townBroadcasts())).toEqual([message.sid]);
+      });
+      describe('Buffer capture', () => {
+        it('Captures area messages in that area buffer, with the sender player ID', () => {
+          chatAs.player(makeMessage('hi Name1', 'Name1'));
+          expect(buffered('Name1')).toEqual([
+            {
+              author: player.userName,
+              playerID: player.id,
+              body: 'hi Name1',
+              timestamp: expect.any(Number),
+            },
+          ]);
+          expect(buffered('Name2')).toEqual([]);
+        });
+        it('Does not capture town-wide or viewing-area messages in any area buffer', () => {
+          chatAs.outsider(makeMessage('hi town'));
+          chatAs.outsider(makeMessage('hi viewing area', 'Name3'));
+          expect(town.conversationChatBuffer.messageCount('Name1')).toBe(0);
+          expect(town.conversationChatBuffer.messageCount('Name2')).toBe(0);
+          expect(town.conversationChatBuffer.messageCount('Name3')).toBe(0);
+        });
+        it('Still delivers, without throwing, when the area has occupants but no session', () => {
+          // Leaving ends "Name1"'s session; putting the player back without setting a new topic
+          // leaves the area occupied but with no session to capture into
+          playerTestData.moveTo(-1, -1);
+          expect(town.conversationChatBuffer.hasSession('Name1')).toBe(false);
+          const area = town.getInteractable('Name1') as ConversationArea;
+          area.add(player);
+          player.location.interactableID = 'Name1';
+
+          const message = makeMessage('no session', 'Name1');
+          expect(() => chatAs.player(message)).not.toThrow();
+          expect(chatEmitsTo(playerTestData, message)).toBe(true);
+          expect(town.conversationChatBuffer.messageCount('Name1')).toBe(0);
+        });
+      });
+      describe('Server-side sender stamping', () => {
+        const spoofedDate = new Date('1999-12-31T23:59:59Z');
+        const spoof = (body: string, interactableID?: string): ChatMessage => ({
+          author: 'definitely-not-me',
+          body,
+          dateCreated: spoofedDate,
+          sid: nanoid(),
+          interactableID,
+        });
+        const expectServerStamped = (
+          stamped: { author: string; time: number },
+          sender: Player,
+          [before, after]: [number, number],
+        ) => {
+          expect(stamped.author).toEqual(sender.userName);
+          expect(stamped.time).not.toEqual(spoofedDate.getTime());
+          expect(stamped.time).toBeGreaterThanOrEqual(before);
+          expect(stamped.time).toBeLessThanOrEqual(after);
+        };
+        const ofChat = (chat: ChatMessage) => ({
+          author: chat.author,
+          time: new Date(chat.dateCreated).getTime(),
+        });
+
+        it('Overwrites a spoofed author and time on area messages, in what is delivered and buffered', () => {
+          const message = spoof('who am I?', 'Name1');
+          const before = Date.now();
+          chatAs.player(message);
+          const after = Date.now();
+
+          const delivered = chatPayloadsTo(playerTestData).find(m => m.sid === message.sid);
+          expect(delivered).toBeDefined();
+          expect(delivered?.body).toEqual('who am I?');
+          expect(delivered?.dateCreated).toBeInstanceOf(Date);
+          expectServerStamped(ofChat(delivered as ChatMessage), player, [before, after]);
+
+          const [captured] = buffered('Name1');
+          expectServerStamped({ author: captured.author, time: captured.timestamp }, player, [
+            before,
+            after,
+          ]);
+          // The buffer and the delivered copy agree on when the message was sent
+          expect(captured.timestamp).toEqual(ofChat(delivered as ChatMessage).time);
+        });
+        it('Overwrites a spoofed author and time on town-wide messages', () => {
+          const message = spoof('town spoof');
+          const before = Date.now();
+          chatAs.outsider(message);
+          const after = Date.now();
+
+          const outsider = outsiderTestData.player as Player;
+          expectServerStamped(ofChat(town.getChatMessages(undefined)[0]), outsider, [
+            before,
+            after,
+          ]);
+          expectServerStamped(ofChat(townBroadcasts()[0]), outsider, [before, after]);
+        });
+        it('Stamps with the town clock, so buffered times line up with entry times', async () => {
+          const clockTown = new Town(nanoid(), false, nanoid(), townEmitter, undefined, () => 5000);
+          clockTown.initializeFromMap(testingMaps.twoConvOneViewing);
+          const sender = mockPlayer(clockTown.townID);
+          await clockTown.addPlayer(sender.userName, sender.socket);
+          sender.moveTo(45, 122); // Inside of "Name1"
+          expect(
+            clockTown.addConversationArea({
+              id: 'Name1',
+              topic: 'clocked',
+              occupants: [],
+              type: 'ConversationArea',
+            }),
+          ).toBe(true);
+
+          getEventListener(sender.socket, 'chatMessage')(spoof('tick', 'Name1'));
+          const delivered = sender.socket.emit.mock.calls.find(
+            ([eventName]) => eventName === 'chatMessage',
+          )?.[1] as ChatMessage;
+          expect(new Date(delivered.dateCreated).getTime()).toBe(5000);
+          expect(
+            clockTown.conversationChatBuffer.getWindow('Name1', nanoid(), 5000)?.messages,
+          ).toEqual([expect.objectContaining({ body: 'tick', timestamp: 5000 })]);
+        });
+        it("Does not modify the client's original message object", () => {
+          const message = spoof('original', 'Name1');
+          chatAs.player(message);
+          expect(message.author).toEqual('definitely-not-me');
+          expect(message.dateCreated).toBe(spoofedDate);
+        });
+        it('Does not store or forward extra client-supplied properties', () => {
+          const message = { ...spoof('extra'), isModerator: true } as ChatMessage;
+          chatAs.outsider(message);
+          const [stored] = town.getChatMessages(undefined);
+          expect(Object.keys(stored).sort()).toEqual(
+            ['author', 'body', 'dateCreated', 'interactableID', 'sid'].sort(),
+          );
+          expect(townBroadcasts()[0]).not.toHaveProperty('isModerator');
+        });
+        it('Generates a sid when the client does not send one', () => {
+          const message = { ...spoof('no id'), sid: undefined } as unknown as ChatMessage;
+          chatAs.outsider(message);
+          const [stored] = town.getChatMessages(undefined);
+          expect(typeof stored.sid).toBe('string');
+          expect(stored.sid.length).toBeGreaterThan(0);
+        });
+        it('Rejects malformed messages whose body is not a string', () => {
+          const message = {
+            ...spoof('x', 'Name1'),
+            body: { evil: true },
+          } as unknown as ChatMessage;
+          chatAs.player(message);
+          chatAs.outsider({ ...message, interactableID: undefined });
+          expect(chatPayloadsTo(playerTestData)).toEqual([]);
+          expect(townBroadcasts()).toEqual([]);
+          expect(town.getChatMessages(undefined)).toEqual([]);
+          expect(buffered('Name1')).toEqual([]);
+        });
+        it('Still rejects a spoofed message sent from outside the area', () => {
+          const message = spoof('pretending to be inside', 'Name1');
+          chatAs.outsider(message);
+          expect(chatEmitsTo(playerTestData, message)).toBe(false);
+          expect(buffered('Name1')).toEqual([]);
+        });
       });
     });
   });

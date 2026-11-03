@@ -67,12 +67,14 @@ function joinTown(townID, userName) {
 const moveTo = (player, { x, y }) =>
   player.socket.emit('playerMovement', { x, y, rotation: 'front', moving: false });
 
+// Deliberately sends a spoofed author and an old timestamp: the server must replace both
+const SPOOFED_DATE = '2000-01-01T00:00:00.000Z';
 const say = (player, body, interactableID) =>
   player.socket.emit('chatMessage', {
-    author: player.userID,
+    author: `not-${player.userName}`,
     sid: `${player.userName}-${Date.now()}-${Math.random()}`,
     body,
-    dateCreated: new Date(),
+    dateCreated: SPOOFED_DATE,
     interactableID,
   });
 
@@ -103,8 +105,15 @@ async function main() {
   const alice = await joinTown(townID, 'alice');
   const bob = await joinTown(townID, 'bob');
   const received = { alice: [], bob: [] };
-  alice.socket.on('chatMessage', m => received.alice.push(m.body));
-  bob.socket.on('chatMessage', m => received.bob.push(m.body));
+  const receivedMessages = { alice: [], bob: [] };
+  alice.socket.on('chatMessage', m => {
+    received.alice.push(m.body);
+    receivedMessages.alice.push(m);
+  });
+  bob.socket.on('chatMessage', m => {
+    received.bob.push(m.body);
+    receivedMessages.bob.push(m);
+  });
 
   try {
     console.log('\n[1] Start sessions at both tables');
@@ -127,9 +136,16 @@ async function main() {
     check('Alice did NOT receive the Table 2 message', !received.alice.includes('hello from table 2'), JSON.stringify(received.alice));
     check('Both received the town-wide message', received.alice.includes('hello whole town') && received.bob.includes('hello whole town'));
 
+    console.log('\n[3a] Server-side sender stamping');
+    const t1Delivered = receivedMessages.alice.find(m => m.body === 'hello from table 1');
+    const t2Delivered = receivedMessages.bob.find(m => m.body === 'hello from table 2');
+    check('Delivered author is the real sender, not the spoofed one', t1Delivered?.author === 'alice' && t2Delivered?.author === 'bob', JSON.stringify([t1Delivered?.author, t2Delivered?.author]));
+    check('Delivered time is the server receipt time, not the spoofed one', t1Delivered && t1Delivered.dateCreated !== SPOOFED_DATE && Date.now() - Date.parse(t1Delivered.dateCreated) < 60000, t1Delivered?.dateCreated);
+
     console.log('\n[4] Area messages stay out of the town-wide log');
     const town = await history(townID, alice, undefined);
     check('Town-wide history has only the town message', JSON.stringify(bodies(town)) === '["hello whole town"]', JSON.stringify(bodies(town)));
+    check('Town-wide message is stamped too', town[0]?.author === 'alice' && town[0]?.dateCreated !== SPOOFED_DATE, JSON.stringify(town[0]));
     const t1 = await history(townID, alice, TABLE_1.id);
     check('No Table 1 history is served from the town-wide log', t1.length === 0, JSON.stringify(bodies(t1)));
 

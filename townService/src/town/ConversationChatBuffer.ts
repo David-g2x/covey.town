@@ -13,7 +13,8 @@ export const MAX_MESSAGES_PER_AREA = 500;
  * it. The town's existing `chatMessage` socket payload is client-supplied: its `author`, `sid`
  * and `dateCreated` can all be faked, so it must never be captured here directly.
  *
- * Task 2.10 (#25) stamps messages and is the only intended caller of `captureMessage`.
+ * Task 2.10 (#25) stamps messages in the `chatMessage` handler; they reach the buffer through
+ * `Town.captureStampedMessage`.
  */
 export interface StampedChatMessage {
   /** userName of the sender, read from the player's session by the server */
