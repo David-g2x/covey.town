@@ -21,6 +21,7 @@ import {
   isConversationArea,
   MockedPlayer,
 } from '../TestUtils';
+import { FALLBACK_ZONE_NAME, TOWN_GUIDE_NPC_ID } from './npc/NpcAreaConfig';
 import { TownsController } from './TownsController';
 
 type TestTownData = {
@@ -113,6 +114,47 @@ describe('TownsController integration tests', () => {
     });
     it('Prohibits a blank friendlyName', async () => {
       await expect(createTownForTesting('')).rejects.toThrowError();
+    });
+    describe('NPC area config', () => {
+      it('Falls back to a single zone for a map that has no area config', async () => {
+        // Towns in these tests are built from testData/indoors.json, which areaConfig.json
+        // does not describe: its areas differ from the real map's.
+        const { townID } = await createTownForTesting();
+        const town = TownsStore.getInstance().getTownByID(townID);
+        assert(town);
+        const config = town.npcAreaConfig;
+
+        expect(config.isFallback).toBe(true);
+        const mapAreas = town.interactables.map(eachInteractable => eachInteractable.id);
+        expect(mapAreas.length).toBeGreaterThan(0);
+        mapAreas.forEach(areaID => expect(config.zoneForArea(areaID)).toBe(FALLBACK_ZONE_NAME));
+        expect([...config.areasServedBy(TOWN_GUIDE_NPC_ID)].sort()).toEqual([...mapAreas].sort());
+      });
+      it('Uses the real zones for a town built from the real indoors map', async () => {
+        const ret = await controller.createTown({
+          friendlyName: `RealMapTown=${nanoid()}`,
+          isPubliclyListed: false,
+          mapFile: '../frontend/public/assets/tilemaps/indoors.json',
+        });
+        const town = TownsStore.getInstance().getTownByID(ret.townID);
+        assert(town);
+        const config = town.npcAreaConfig;
+
+        expect(config.isFallback).toBe(false);
+        expect(config.zoneNames).toEqual(['Foyer', 'Basement']);
+        expect(config.zoneForArea('Foyer Table 1')).toBe('Foyer');
+        expect(config.zoneForArea('Basement TV')).toBe('Basement');
+        expect(config.spawnZoneFor(TOWN_GUIDE_NPC_ID)).toBe('Basement');
+        // Every area the town built from the map is one the guide can talk about, except
+        // "Tic Tac Toe 2", which is excluded until the map's object type is fixed
+        expect([...config.areasServedBy(TOWN_GUIDE_NPC_ID)].sort()).toEqual(
+          town.interactables
+            .map(eachInteractable => eachInteractable.id)
+            .filter(areaID => areaID !== 'Tic Tac Toe 2')
+            .sort(),
+        );
+        expect(config.zoneForArea('Tic Tac Toe 2')).toBe('Basement');
+      });
     });
     describe('npcConfig', () => {
       it('Stores the default guide when no npcConfig is given', async () => {
