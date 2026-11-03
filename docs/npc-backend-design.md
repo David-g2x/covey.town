@@ -415,8 +415,8 @@ Server-side only. The tilemap is never edited to add zones.
   "notes": "...ignored by the loader, read by whoever edits the file...",
   "mapFile": "frontend/public/assets/tilemaps/indoors.json",
   "zones":  [{ "name": "Foyer", "areas": ["Foyer Table 1", "..."] }],
-  "npcs":   [{ "id": "town-guide", "spawnZone": "Foyer", "servesZones": ["Foyer", "Basement"] }],
-  "excludedAreas": []
+  "npcs":   [{ "id": "town-guide", "spawnZone": "Basement", "servesZones": ["Foyer", "Basement"] }],
+  "excludedAreas": ["Tic Tac Toe 2"]
 }
 ```
 
@@ -425,6 +425,11 @@ built from by suffix, so `../frontend/public/assets/tilemaps/indoors.json` match
 `indoors.json` has 14 interactable areas: the seven Foyer tables in **Foyer**, and
 `Basement Dining Table 1`, `Basement TV`, `Connect Four 1`, `Connect Four 2`, `Fish tank`,
 `Tic Tac Toe 1` and `Tic Tac Toe 2` in **Basement**.
+
+The guide spawns in the **Basement**, because that is where players spawn: the map's
+`Spawn Point` sits at (3111, 855), among `Connect Four 1`/`2`, `Fish tank`, `Basement TV`,
+`Tic Tac Toe 1` and `Basement Dining Table 1`. The Foyer tables are about 2000px west of it,
+at y≈1104.
 
 ### Loading and validation
 
@@ -472,12 +477,13 @@ and no new deploy of logic:
 
 1. **Does catch-up cover the whole town, or only the guide's room?** Today
    `"servesZones": ["Foyer", "Basement"]` means the whole town. For the guide's room only,
-   change it to `["Foyer"]`; `areasServedBy` then returns just the Foyer tables.
-2. **"Tic Tac Toe 2"** (the map bug: a game area typed as a `ConversationArea`). It is zoned
-   with the rest of the basement, so validation stays honest about what the map contains, and
-   the guide currently may mention it. To hide it, add `"Tic Tac Toe 2"` to `excludedAreas`.
-   To fix the map instead, change the object's type to `GameArea` in the tilemap and leave
-   this config alone.
+   change it to `["Basement"]` — the guide's room is the Basement, where it spawns — and
+   `areasServedBy` then returns just the basement areas.
+2. **"Tic Tac Toe 2"** (the map bug: a game area typed as a `ConversationArea`). It stays
+   zoned with the rest of the basement, so validation stays honest about what the map
+   contains, but it is now in `excludedAreas`, so the guide does not offer a broken game as
+   if it were a conversation. That is a stopgap: the real fix is to change the object's type
+   to `GameArea` in the tilemap and drop it from `excludedAreas`.
 
 ## Task 2.8: Per-area chat buffer (#23)
 

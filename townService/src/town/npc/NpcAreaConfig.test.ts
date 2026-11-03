@@ -138,17 +138,24 @@ describe('NpcAreaConfig', () => {
       expect(config.zoneForArea('Basement TV')).toBe('Basement');
       expect(config.zoneForArea('Connect Four 2')).toBe('Basement');
     });
-    it('Gives the town guide a Foyer spawn and, by default, every area in the town', () => {
+    it('Gives the town guide a Basement spawn, where the map spawns players', () => {
+      const config = loadAreaConfig(REAL_MAP_FILE, areaIDsOfMap(REAL_MAP_FILE), () => {});
+      expect(config.npcIDs).toEqual([TOWN_GUIDE_NPC_ID]);
+      expect(config.spawnZoneFor(TOWN_GUIDE_NPC_ID)).toBe('Basement');
+    });
+    it('Lets the guide talk about every area in the town except the excluded one', () => {
       const mapAreas = areaIDsOfMap(REAL_MAP_FILE);
       const config = loadAreaConfig(REAL_MAP_FILE, mapAreas, () => {});
-      expect(config.npcIDs).toEqual([TOWN_GUIDE_NPC_ID]);
-      expect(config.spawnZoneFor(TOWN_GUIDE_NPC_ID)).toBe('Foyer');
-      expect([...config.areasServedBy(TOWN_GUIDE_NPC_ID)].sort()).toEqual([...mapAreas].sort());
+      expect([...config.areasServedBy(TOWN_GUIDE_NPC_ID)].sort()).toEqual(
+        mapAreas.filter(areaID => areaID !== 'Tic Tac Toe 2').sort(),
+      );
     });
-    it('Excludes nothing yet, leaving the "Tic Tac Toe 2" decision open', () => {
-      expect(areaConfigJson.excludedAreas).toEqual([]);
+    it('Excludes "Tic Tac Toe 2" from what the guide may mention, but still zones it', () => {
+      expect(areaConfigJson.excludedAreas).toEqual(['Tic Tac Toe 2']);
       const config = loadAreaConfig(REAL_MAP_FILE, areaIDsOfMap(REAL_MAP_FILE), () => {});
-      expect(config.areasServedBy(TOWN_GUIDE_NPC_ID)).toContain('Tic Tac Toe 2');
+      expect(config.areasServedBy(TOWN_GUIDE_NPC_ID)).not.toContain('Tic Tac Toe 2');
+      // still zoned, so validation stays honest about what the map contains
+      expect(config.zoneForArea('Tic Tac Toe 2')).toBe('Basement');
     });
   });
 
