@@ -1,6 +1,6 @@
 import * as fs from 'fs';
 import { ITiledMap, ITiledMapObjectLayer } from '@jonbell/tiled-map-type-guard';
-import areaConfigJson from './areaConfig.json';
+import areaConfigJson from './areaConfig';
 import NpcAreaConfig, {
   AreaConfigFile,
   fallbackAreaConfig,
@@ -123,7 +123,7 @@ describe('NpcAreaConfig', () => {
     });
   });
 
-  describe('the bundled areaConfig.json', () => {
+  describe('the bundled areaConfig.ts', () => {
     it('Describes exactly the interactable areas of the real indoors map', () => {
       const mapAreas = areaIDsOfMap(REAL_MAP_FILE);
       const config = validateAreaConfig(areaConfigJson, mapAreas);
