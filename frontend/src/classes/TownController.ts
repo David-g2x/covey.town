@@ -46,6 +46,23 @@ import ViewingAreaController from './interactable/ViewingAreaController';
 import PlayerController from './PlayerController';
 
 const CALCULATE_NEARBY_PLAYERS_DELAY_MS = 300;
+
+/** Size of one map tile, in pixels */
+export const TILE_SIZE_PX = 32;
+/**
+ * How close (center to center) the player must be to the NPC to be offered a chat. Matches the
+ * "within 3 tiles of the NPC" rule the guide's routes enforce on the server.
+ */
+export const NPC_CHAT_RADIUS_PX = 3 * TILE_SIZE_PX;
+
+/** Whether two points are within chatting range of each other */
+export function isWithinNpcChatRange(
+  a: { x: number; y: number },
+  b: { x: number; y: number },
+  radius = NPC_CHAT_RADIUS_PX,
+): boolean {
+  return Math.hypot(a.x - b.x, a.y - b.y) <= radius;
+}
 const SOCKET_COMMAND_TIMEOUT_MS = 5000;
 
 export type ConnectionProperties = {
@@ -91,6 +108,18 @@ export type TownEvents = {
    * The parameter is undefined if the town has no initialized NPC.
    */
   npcUpdated: (npc: NpcModel | undefined) => void;
+
+  /**
+   * An event that indicates that our player moved into (true) or out of (false) chatting range
+   * of the NPC. Drives the floating "Press [E] to Chat" prompt.
+   */
+  npcProximityChange: (isNearNpc: boolean) => void;
+
+  /**
+   * An event that indicates that the chat window with the NPC was opened (true) or closed (false).
+   * Closing can come from the player or from the controller (e.g. the NPC left the town).
+   */
+  npcChatChanged: (isOpen: boolean) => void;
 
   /**
    * An event that indicates that the set of active interactable areas has changed. This event is dispatched
@@ -166,6 +195,12 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
    * Undefined if the town has no initialized NPC.
    */
   private _npcInternal?: NpcModel;
+
+  /** Whether our player is currently within chatting range of the NPC */
+  private _isNearNpc = false;
+
+  /** Whether the chat window with the NPC is open */
+  private _npcChatOpen = false;
 
   /**
    * The current list of interactable areas in the town. Adding or removing interactable areas might replace the array.
@@ -265,6 +300,53 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
   private set _npc(npc: NpcModel | undefined) {
     this._npcInternal = _.cloneDeep(npc);
     this.emit('npcUpdated', this.npc);
+    if (!npc) {
+      // Nobody left to talk to
+      this.setNearNpc(false);
+      this.closeNpcChat();
+    }
+  }
+
+  /** Whether our player is within chatting range of the NPC */
+  public get isNearNpc(): boolean {
+    return this._isNearNpc;
+  }
+
+  /**
+   * Records whether our player is within chatting range of the NPC, emitting npcProximityChange
+   * only when that changes. Called by the game scene as the player and the NPC move.
+   */
+  public setNearNpc(isNear: boolean): void {
+    const near = isNear && this._npcInternal !== undefined;
+    if (near !== this._isNearNpc) {
+      this._isNearNpc = near;
+      this.emit('npcProximityChange', near);
+    }
+  }
+
+  /** Whether the chat window with the NPC is open */
+  public get npcChatOpen(): boolean {
+    return this._npcChatOpen;
+  }
+
+  /**
+   * Opens the chat window with the NPC, if the town has one and our player is near it.
+   * @returns whether the chat window is now open
+   */
+  public openNpcChat(): boolean {
+    if (!this._npcChatOpen && this._npcInternal && this._isNearNpc) {
+      this._npcChatOpen = true;
+      this.emit('npcChatChanged', true);
+    }
+    return this._npcChatOpen;
+  }
+
+  /** Ends the chat with the NPC, telling the chat window to close and reset */
+  public closeNpcChat(): void {
+    if (this._npcChatOpen) {
+      this._npcChatOpen = false;
+      this.emit('npcChatChanged', false);
+    }
   }
 
   public get sessionToken() {
@@ -637,6 +719,7 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
    * to the login page
    */
   public disconnect() {
+    this.closeNpcChat();
     this._socket.disconnect();
     this._loginController.setTownController(null);
   }

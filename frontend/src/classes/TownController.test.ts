@@ -20,7 +20,11 @@ import {
 } from '../types/CoveyTownSocket';
 import { isConversationArea, isViewingArea } from '../types/TypeUtils';
 import PlayerController from './PlayerController';
-import TownController, { TownEvents } from './TownController';
+import TownController, {
+  isWithinNpcChatRange,
+  NPC_CHAT_RADIUS_PX,
+  TownEvents,
+} from './TownController';
 import ViewingAreaController from './interactable/ViewingAreaController';
 
 /**
@@ -252,6 +256,104 @@ describe('TownController', () => {
       getEventListener(mockSocket, 'npcUpdated')(npcData);
 
       expect(testController.npc).toEqual(npcData);
+    });
+
+    /** Proximity to the NPC and the chat window's open state */
+    describe('NPC proximity and chat', () => {
+      const receiveNpc = (npc: NpcModel | undefined) =>
+        getEventListener(mockSocket, 'npcUpdated')(npc as NpcModel);
+
+      it('Starts out not near the NPC and not chatting', () => {
+        expect(testController.isNearNpc).toBe(false);
+        expect(testController.npcChatOpen).toBe(false);
+      });
+
+      it('Emits npcProximityChange only when proximity changes', () => {
+        receiveNpc(npcData);
+        const listener = jest.fn();
+        testController.addListener('npcProximityChange', listener);
+
+        testController.setNearNpc(true);
+        testController.setNearNpc(true);
+        testController.setNearNpc(false);
+
+        expect(listener.mock.calls).toEqual([[true], [false]]);
+        expect(testController.isNearNpc).toBe(false);
+      });
+
+      it('Is never near an NPC that does not exist', () => {
+        const listener = jest.fn();
+        testController.addListener('npcProximityChange', listener);
+
+        testController.setNearNpc(true);
+
+        expect(testController.isNearNpc).toBe(false);
+        expect(listener).not.toHaveBeenCalled();
+      });
+
+      it('Opens the chat only when near the NPC', () => {
+        receiveNpc(npcData);
+        const listener = jest.fn();
+        testController.addListener('npcChatChanged', listener);
+
+        expect(testController.openNpcChat()).toBe(false);
+        testController.setNearNpc(true);
+        expect(testController.openNpcChat()).toBe(true);
+        expect(testController.openNpcChat()).toBe(true);
+
+        expect(listener.mock.calls).toEqual([[true]]);
+        expect(testController.npcChatOpen).toBe(true);
+      });
+
+      it('Emits npcChatChanged(false) once when the chat is closed', () => {
+        receiveNpc(npcData);
+        testController.setNearNpc(true);
+        testController.openNpcChat();
+        const listener = jest.fn();
+        testController.addListener('npcChatChanged', listener);
+
+        testController.closeNpcChat();
+        testController.closeNpcChat();
+
+        expect(listener.mock.calls).toEqual([[false]]);
+        expect(testController.npcChatOpen).toBe(false);
+      });
+
+      it('Ends the chat and proximity when the NPC goes away', () => {
+        receiveNpc(npcData);
+        testController.setNearNpc(true);
+        testController.openNpcChat();
+        const chatListener = jest.fn();
+        const proximityListener = jest.fn();
+        testController.addListener('npcChatChanged', chatListener);
+        testController.addListener('npcProximityChange', proximityListener);
+
+        receiveNpc(undefined);
+
+        expect(chatListener).toHaveBeenCalledWith(false);
+        expect(proximityListener).toHaveBeenCalledWith(false);
+        expect(testController.npcChatOpen).toBe(false);
+        expect(testController.isNearNpc).toBe(false);
+      });
+
+      it('Keeps the chat open when the NPC moves', () => {
+        receiveNpc(npcData);
+        testController.setNearNpc(true);
+        testController.openNpcChat();
+
+        receiveNpc({ ...npcData, location: { ...npcData.location, x: 120 } });
+
+        expect(testController.npcChatOpen).toBe(true);
+      });
+    });
+  });
+  describe('isWithinNpcChatRange', () => {
+    it('Is true within 3 tiles and false beyond', () => {
+      expect(NPC_CHAT_RADIUS_PX).toBe(96);
+      expect(isWithinNpcChatRange({ x: 0, y: 0 }, { x: 96, y: 0 })).toBe(true);
+      expect(isWithinNpcChatRange({ x: 0, y: 0 }, { x: 60, y: 60 })).toBe(true);
+      expect(isWithinNpcChatRange({ x: 0, y: 0 }, { x: 70, y: 70 })).toBe(false);
+      expect(isWithinNpcChatRange({ x: 0, y: 0 }, { x: 0, y: 97 })).toBe(false);
     });
   });
   describe('With an unsuccesful connection', () => {
