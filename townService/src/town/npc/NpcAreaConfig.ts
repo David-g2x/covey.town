@@ -1,8 +1,4 @@
-import type areaConfigType from './areaConfig.json';
-import bundledAreaConfig from './areaConfigData.cjs';
-
-// Keep the JSON in TypeScript's build inputs without a runtime JSON import.
-const areaConfigJson: typeof areaConfigType = bundledAreaConfig;
+import areaConfigJson from './areaConfig';
 
 /** A named group of interactable areas, e.g. all of the tables in the Foyer */
 export interface NpcZoneConfig {
@@ -21,7 +17,7 @@ export interface NpcAssignmentConfig {
   servesZones: string[];
 }
 
-/** The shape of `areaConfig.json` */
+/** The shape of `areaConfig.ts` */
 export interface AreaConfigFile {
   /** Free-text notes for whoever edits the file; ignored by the loader */
   notes?: string | string[];
@@ -211,7 +207,7 @@ export default class NpcAreaConfig {
 }
 
 /**
- * Config for a map that `areaConfig.json` does not describe: one zone holding every area,
+ * Config for a map that `areaConfig.ts` does not describe: one zone holding every area,
  * served by the town guide. Lets a town be created from any tilemap without a config.
  */
 export function fallbackAreaConfig(mapAreaIDs: string[]): NpcAreaConfig {

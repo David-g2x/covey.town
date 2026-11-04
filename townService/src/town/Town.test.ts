@@ -22,7 +22,7 @@ import {
   ViewingArea as ViewingAreaModel,
 } from '../types/CoveyTownSocket';
 import ConversationArea from './ConversationArea';
-import NpcPatrol, { defaultNpcWaypoints } from './NpcPatrol';
+import NpcPatrol, { defaultNpcWaypoints, NPC_PATROL_SPEED, NPC_PATROL_PAUSE_MS } from './NpcPatrol';
 import { StampedChatMessage } from './ConversationChatBuffer';
 import Town from './Town';
 
@@ -660,7 +660,7 @@ describe('Town', () => {
         town.initializeNpcPatrol();
         mockClear(townEmitter);
 
-        const expected = new NpcPatrol(defaultNpcWaypoints, 65, 350);
+        const expected = new NpcPatrol(defaultNpcWaypoints, NPC_PATROL_SPEED, NPC_PATROL_PAUSE_MS);
         town.advanceNpcPatrol(1000);
 
         expect(town.npc).toEqual({
@@ -668,6 +668,19 @@ describe('Town', () => {
           ...config,
           location: expected.advance(1000),
         });
+        expect(townEmitter.emit).toHaveBeenCalledTimes(1);
+        expect(townEmitter.emit).toHaveBeenCalledWith('npcUpdated', town.npc);
+      });
+
+      it('resets activity and broadcasts even when the patrol position is unchanged', () => {
+        town.initializeNpc(runtimeData);
+        town.initializeNpcPatrol();
+        town.updateNpcMovement(npcData.location, 'facing-player');
+        mockClear(townEmitter);
+
+        town.advanceNpcPatrol(0);
+
+        expect(town.npc).toEqual({ ...npcData, state: 'patrolling' });
         expect(townEmitter.emit).toHaveBeenCalledTimes(1);
         expect(townEmitter.emit).toHaveBeenCalledWith('npcUpdated', town.npc);
       });
@@ -682,7 +695,8 @@ describe('Town', () => {
 
         const start = defaultNpcWaypoints[0];
         const target = defaultNpcWaypoints[1];
-        const travelMs = (Math.hypot(target.x - start.x, target.y - start.y) / 65) * 1000;
+        const travelMs =
+          (Math.hypot(target.x - start.x, target.y - start.y) / NPC_PATROL_SPEED) * 1000;
 
         town.advanceNpcPatrol(travelMs);
         expect(town.npc?.location).toEqual({
@@ -711,7 +725,7 @@ describe('Town', () => {
         town.initializeNpcPatrol();
         town.advanceNpcPatrol(500);
 
-        const expected = new NpcPatrol(defaultNpcWaypoints, 65, 350);
+        const expected = new NpcPatrol(defaultNpcWaypoints, NPC_PATROL_SPEED, NPC_PATROL_PAUSE_MS);
         const location = expected.advance(1000);
         expect(town.npc?.location.x).toBeCloseTo(location.x);
         expect(town.npc?.location.y).toBeCloseTo(location.y);

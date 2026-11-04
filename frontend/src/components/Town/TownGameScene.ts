@@ -156,7 +156,7 @@ export default class TownGameScene extends Phaser.Scene {
 
       this._npcLabel = this.add
         .text(location.x, location.y - 40, npc.name, {
-          font: '14px monospace',
+          font: '18px monospace',
           color: '#ffffff',
           backgroundColor: '#202530',
         })

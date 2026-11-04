@@ -1,8 +1,8 @@
-import NpcPatrol, { defaultNpcWaypoints } from './NpcPatrol';
+import NpcPatrol, { defaultNpcWaypoints, NPC_PATROL_SPEED, NPC_PATROL_PAUSE_MS } from './NpcPatrol';
 
 describe('NpcPatrol', () => {
   it('starts at the first sandbox checkpoint, standing still', () => {
-    const patrol = new NpcPatrol(defaultNpcWaypoints, 65, 350);
+    const patrol = new NpcPatrol(defaultNpcWaypoints, NPC_PATROL_SPEED, NPC_PATROL_PAUSE_MS);
 
     expect(patrol.location).toEqual({
       ...defaultNpcWaypoints[0],
@@ -12,7 +12,7 @@ describe('NpcPatrol', () => {
   });
 
   it('moves 65 pixels in one second along the sandbox route', () => {
-    const patrol = new NpcPatrol(defaultNpcWaypoints, 65, 350);
+    const patrol = new NpcPatrol(defaultNpcWaypoints, NPC_PATROL_SPEED, NPC_PATROL_PAUSE_MS);
     const start = defaultNpcWaypoints[0];
     const location = patrol.advance(1000);
 
@@ -40,10 +40,10 @@ describe('NpcPatrol', () => {
   });
 
   it('reaches the first target, pauses, and then continues', () => {
-    const patrol = new NpcPatrol(defaultNpcWaypoints, 65, 350);
+    const patrol = new NpcPatrol(defaultNpcWaypoints, NPC_PATROL_SPEED, NPC_PATROL_PAUSE_MS);
     const start = defaultNpcWaypoints[0];
     const target = defaultNpcWaypoints[1];
-    const travelMs = (Math.hypot(target.x - start.x, target.y - start.y) / 65) * 1000;
+    const travelMs = (Math.hypot(target.x - start.x, target.y - start.y) / NPC_PATROL_SPEED) * 1000;
 
     expect(patrol.advance(travelMs)).toEqual({
       ...target,
@@ -61,8 +61,8 @@ describe('NpcPatrol', () => {
   });
 
   it('handles delayed updates the same as frequent updates', () => {
-    const delayed = new NpcPatrol(defaultNpcWaypoints, 65, 350);
-    const frequent = new NpcPatrol(defaultNpcWaypoints, 65, 350);
+    const delayed = new NpcPatrol(defaultNpcWaypoints, NPC_PATROL_SPEED, NPC_PATROL_PAUSE_MS);
+    const frequent = new NpcPatrol(defaultNpcWaypoints, NPC_PATROL_SPEED, NPC_PATROL_PAUSE_MS);
 
     delayed.advance(10000);
 
@@ -78,7 +78,7 @@ describe('NpcPatrol', () => {
 
   it('reverses after one full sandbox loop, then goes forward again', () => {
     // No pauses here so the loop time only includes walking.
-    const patrol = new NpcPatrol(defaultNpcWaypoints, 65);
+    const patrol = new NpcPatrol(defaultNpcWaypoints, NPC_PATROL_SPEED);
     const start = defaultNpcWaypoints[0];
     let loopDistance = 0;
 
@@ -87,7 +87,7 @@ describe('NpcPatrol', () => {
       loopDistance += Math.hypot(next.x - point.x, next.y - point.y);
     });
 
-    const loopMs = (loopDistance / 65) * 1000;
+    const loopMs = (loopDistance / NPC_PATROL_SPEED) * 1000;
 
     // After one loop, walk 100 ms toward the last checkpoint.
     const reversed = patrol.advance(loopMs + 100);
@@ -105,11 +105,13 @@ describe('NpcPatrol', () => {
 
   it('keeps patrols independent and protects stored coordinates', () => {
     const route = defaultNpcWaypoints.map(point => ({ ...point }));
-    const first = new NpcPatrol(route, 65);
-    const second = new NpcPatrol(route, 65);
+    const first = new NpcPatrol(route, NPC_PATROL_SPEED);
+    const second = new NpcPatrol(route, NPC_PATROL_SPEED);
 
     route[1].x = 999;
-    first.advance(1000);
+    expect(first.advance(1000)).toEqual(
+      new NpcPatrol(defaultNpcWaypoints, NPC_PATROL_SPEED).advance(1000),
+    );
 
     const snapshot = first.location;
     snapshot.x = 999;
@@ -122,10 +124,40 @@ describe('NpcPatrol', () => {
     });
   });
   describe('input validation', () => {
+    it.each([
+      [
+        'adjacent duplicate checkpoints',
+        [
+          { x: 0, y: 0 },
+          { x: 0, y: 0 },
+          { x: 1, y: 1 },
+        ],
+      ],
+      [
+        'identical first and last checkpoints',
+        [
+          { x: 0, y: 0 },
+          { x: 1, y: 1 },
+          { x: 0, y: 0 },
+        ],
+      ],
+      [
+        'overflowing segment distance',
+        [
+          { x: 0, y: 0 },
+          { x: Number.MAX_VALUE, y: Number.MAX_VALUE },
+        ],
+      ],
+    ])('rejects %s', (_description, route) => {
+      expect(() => new NpcPatrol(route, NPC_PATROL_SPEED)).toThrow(
+        'Each patrol segment must have a finite, positive length',
+      );
+    });
+
     it.each([0, 1])('rejects a route with %s checkpoints', checkpointCount => {
       const route = defaultNpcWaypoints.slice(0, checkpointCount);
 
-      expect(() => new NpcPatrol(route, 65)).toThrow(
+      expect(() => new NpcPatrol(route, NPC_PATROL_SPEED)).toThrow(
         'A patrol needs at least two checkpoints',
       );
     });
@@ -137,7 +169,7 @@ describe('NpcPatrol', () => {
     });
 
     it.each([-1, NaN, Infinity, -Infinity])('rejects invalid pause %s', pauseMs => {
-      expect(() => new NpcPatrol(defaultNpcWaypoints, 65, pauseMs)).toThrow(
+      expect(() => new NpcPatrol(defaultNpcWaypoints, NPC_PATROL_SPEED, pauseMs)).toThrow(
         'Checkpoint pause must be finite and nonnegative',
       );
     });
@@ -147,14 +179,14 @@ describe('NpcPatrol', () => {
         const route = defaultNpcWaypoints.map(point => ({ ...point }));
         route[0][axis] = value;
 
-        expect(() => new NpcPatrol(route, 65)).toThrow(
+        expect(() => new NpcPatrol(route, NPC_PATROL_SPEED)).toThrow(
           'Checkpoint coordinates must be finite and nonnegative',
         );
       });
     });
 
     it.each([-1, NaN, Infinity, -Infinity])('rejects invalid elapsed time %s', elapsedMs => {
-      const patrol = new NpcPatrol(defaultNpcWaypoints, 65, 350);
+      const patrol = new NpcPatrol(defaultNpcWaypoints, NPC_PATROL_SPEED, NPC_PATROL_PAUSE_MS);
       const startingLocation = patrol.location;
 
       expect(() => patrol.advance(elapsedMs)).toThrow(
@@ -163,5 +195,4 @@ describe('NpcPatrol', () => {
       expect(patrol.location).toEqual(startingLocation);
     });
   });
-
 });

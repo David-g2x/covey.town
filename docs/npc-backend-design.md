@@ -402,7 +402,7 @@ instead of in code or in the map.
 
 | File | Purpose |
 | --- | --- |
-| `townService/src/town/npc/areaConfig.json` | the data: zones, NPCs, exclusions |
+| `townService/src/town/npc/areaConfig.ts` | the data: zones, NPCs, exclusions |
 | `townService/src/town/npc/NpcAreaConfig.ts` | types, validation, and the lookups |
 | `townService/src/town/npc/NpcAreaConfig.test.ts` | tests, including a check against the real tilemap |
 
@@ -472,7 +472,7 @@ rather than bad data.
 
 ### The two open decisions
 
-Both are data, so flipping them is a one-line edit to `areaConfig.json` with no code change
+Both are data, so flipping them is a one-line edit to `areaConfig.ts` with no code change
 and no new deploy of logic:
 
 1. **Does catch-up cover the whole town, or only the guide's room?** Today

@@ -33,7 +33,7 @@ import ConversationChatBuffer, {
 import GameAreaFactory from './games/GameAreaFactory';
 import InteractableArea from './InteractableArea';
 import Npc from './Npc';
-import NpcPatrol, { defaultNpcWaypoints } from './NpcPatrol';
+import NpcPatrol, { defaultNpcWaypoints, NPC_PATROL_SPEED, NPC_PATROL_PAUSE_MS } from './NpcPatrol';
 import NpcAreaConfig, { fallbackAreaConfig, loadAreaConfig } from './npc/NpcAreaConfig';
 import { resolveNpcConfig } from './NpcConfig';
 import ViewingArea from './ViewingArea';
@@ -268,8 +268,7 @@ export default class Town {
       throw new Error('NPC must spawn at the first patrol checkpoint');
     }
 
-    // Change 65 for walking speed (pixels/second) and 350 for pause time (milliseconds).
-    this._npcPatrol = new NpcPatrol(defaultNpcWaypoints, 65, 350);
+    this._npcPatrol = new NpcPatrol(defaultNpcWaypoints, NPC_PATROL_SPEED, NPC_PATROL_PAUSE_MS);
   }
 
   /** Starts automatic patrol updates. */

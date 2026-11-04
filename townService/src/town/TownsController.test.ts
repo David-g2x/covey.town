@@ -118,7 +118,7 @@ describe('TownsController integration tests', () => {
     });
     describe('NPC area config', () => {
       it('Falls back to a single zone for a map that has no area config', async () => {
-        // Towns in these tests are built from testData/indoors.json, which areaConfig.json
+        // Towns in these tests are built from testData/indoors.json, which areaConfig.ts
         // does not describe: its areas differ from the real map's.
         const { townID } = await createTownForTesting();
         const town = TownsStore.getInstance().getTownByID(townID);

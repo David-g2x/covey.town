@@ -1,5 +1,8 @@
 import { PlayerLocation } from '../types/CoveyTownSocket';
 
+export const NPC_PATROL_SPEED = 65;
+export const NPC_PATROL_PAUSE_MS = 350;
+
 type Waypoint = Pick<PlayerLocation, 'x' | 'y'>;
 
 /** The checkpoints the NPC follows, copied from the sandbox. */
