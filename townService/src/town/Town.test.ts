@@ -1,6 +1,7 @@
 import { ITiledMap } from '@jonbell/tiled-map-type-guard';
 import { DeepMockProxy, mockClear, mockDeep, mockReset } from 'jest-mock-extended';
 import { nanoid } from 'nanoid';
+import { performance } from 'perf_hooks';
 import Player from '../lib/Player';
 import TwilioVideo from '../lib/TwilioVideo';
 import {
@@ -21,8 +22,15 @@ import {
   ViewingArea as ViewingAreaModel,
 } from '../types/CoveyTownSocket';
 import ConversationArea from './ConversationArea';
+import NpcPatrol, { defaultNpcWaypoints, NPC_PATROL_SPEED, NPC_PATROL_PAUSE_MS } from './NpcPatrol';
 import { StampedChatMessage } from './ConversationChatBuffer';
 import Town from './Town';
+
+// Use a controllable clock for timer tests.
+jest.mock('perf_hooks', () => ({
+  ...jest.requireActual('perf_hooks'),
+  performance: { now: jest.fn() },
+}));
 
 const mockTwilioVideo = mockDeep<TwilioVideo>();
 jest.spyOn(TwilioVideo, 'getInstance').mockReturnValue(mockTwilioVideo);
@@ -369,6 +377,7 @@ describe('Town', () => {
   /** Checks how Town creates, reads, and updates its own NPC. */
   describe('NPC state management', () => {
     let npcData: NpcModel;
+    let runtimeData: Pick<NpcModel, 'id' | 'location' | 'state'>;
 
     /** Creates fresh example NPC data before each test. */
     beforeEach(() => {
@@ -385,6 +394,7 @@ describe('Town', () => {
         },
         state: 'patrolling',
       };
+      runtimeData = { id: npcData.id, location: npcData.location, state: npcData.state };
     });
 
     /** Checks that Town reports no NPC before initialization. */
@@ -394,7 +404,7 @@ describe('Town', () => {
 
     /** Checks that Town creates its NPC using the supplied data. */
     it('initializes its NPC with the supplied data', () => {
-      town.initializeNpc({ id: npcData.id, location: npcData.location, state: npcData.state });
+      town.initializeNpc(runtimeData);
 
       expect(town.npc).toEqual(npcData);
     });
@@ -437,7 +447,7 @@ describe('Town', () => {
 
     /** Checks that initialization cannot replace an existing NPC. */
     it('rejects duplicate initialization without changing its NPC', () => {
-      town.initializeNpc(npcData);
+      town.initializeNpc(runtimeData);
 
       const replacement: NpcModel = {
         ...npcData,
@@ -463,7 +473,7 @@ describe('Town', () => {
 
     /** Checks that Town updates movement while preserving other NPC fields. */
     it('updates its NPC movement and behavior', () => {
-      town.initializeNpc(npcData);
+      town.initializeNpc(runtimeData);
 
       const location: PlayerLocation = {
         x: 150,
@@ -485,7 +495,7 @@ describe('Town', () => {
 
     /** Checks that changing a returned copy cannot change Town's stored NPC. */
     it('returns a copy of its NPC data', () => {
-      town.initializeNpc(npcData);
+      town.initializeNpc(runtimeData);
 
       const snapshot = town.npc;
       if (!snapshot) {
@@ -502,8 +512,8 @@ describe('Town', () => {
     it('keeps NPC state separate between towns', () => {
       const otherTown = new Town(nanoid(), false, nanoid(), townEmitter);
 
-      town.initializeNpc(npcData);
-      otherTown.initializeNpc(npcData);
+      town.initializeNpc(runtimeData);
+      otherTown.initializeNpc(runtimeData);
 
       town.updateNpcMovement({ x: 300, y: 200, rotation: 'right', moving: true }, 'patrolling');
 
@@ -514,7 +524,7 @@ describe('Town', () => {
 
     /** Checks that initializing the NPC broadcasts its public starting data once. */
     it('broadcasts its NPC data after initialization', () => {
-      town.initializeNpc(npcData);
+      town.initializeNpc(runtimeData);
 
       expect(townEmitter.emit).toHaveBeenCalledTimes(1);
       expect(townEmitter.emit).toHaveBeenCalledWith('npcUpdated', npcData);
@@ -522,7 +532,7 @@ describe('Town', () => {
 
     /** Checks that movement broadcasts the updated location and activity state. */
     it('broadcasts its NPC data after movement updates', () => {
-      town.initializeNpc(npcData);
+      town.initializeNpc(runtimeData);
       mockClear(townEmitter);
 
       const location: PlayerLocation = {
@@ -544,10 +554,10 @@ describe('Town', () => {
 
     /** Checks that rejected initialization does not broadcast replacement data. */
     it('does not broadcast when duplicate initialization is rejected', () => {
-      town.initializeNpc(npcData);
+      town.initializeNpc(runtimeData);
       mockClear(townEmitter);
 
-      expect(() => town.initializeNpc(npcData)).toThrow(
+      expect(() => town.initializeNpc(runtimeData)).toThrow(
         'NPC has already been initialized for this town',
       );
 
@@ -565,7 +575,7 @@ describe('Town', () => {
 
     /** Checks that broadcast data cannot change the NPC stored by Town. */
     it('broadcasts a copy of its NPC data', () => {
-      town.initializeNpc(npcData);
+      town.initializeNpc(runtimeData);
 
       const snapshot = getLastEmittedEvent(townEmitter, 'npcUpdated');
       snapshot.name = 'Changed';
@@ -603,15 +613,185 @@ describe('Town', () => {
       };
       const otherTown = new Town(nanoid(), false, nanoid(), otherTownEmitter, otherConfig);
 
-      otherTown.initializeNpc(npcData);
+      otherTown.initializeNpc(runtimeData);
       mockClear(otherTownEmitter);
 
-      town.initializeNpc(npcData);
+      town.initializeNpc(runtimeData);
       town.updateNpcMovement({ x: 300, y: 200, rotation: 'right', moving: true }, 'patrolling');
 
       expect(townEmitter.emit).toHaveBeenCalledTimes(2);
       expect(otherTownEmitter.emit).not.toHaveBeenCalled();
       expect(otherTown.npc).toEqual({ ...npcData, ...otherConfig });
+    });
+
+    describe('NPC patrol', () => {
+      beforeEach(() => {
+        npcData.location = {
+          ...defaultNpcWaypoints[0],
+          rotation: 'front',
+          moving: false,
+        };
+        runtimeData.location = npcData.location;
+      });
+
+      it('requires an NPC at the first checkpoint before preparing the patrol', () => {
+        expect(() => town.initializeNpcPatrol()).toThrow('Town has not initialized NPC');
+        expect(() => town.advanceNpcPatrol(100)).toThrow('Town has not initialized NPC patrol');
+
+        town.initializeNpc({
+          ...runtimeData,
+          location: { ...runtimeData.location, x: 0 },
+        });
+
+        expect(() => town.initializeNpcPatrol()).toThrow(
+          'NPC must spawn at the first patrol checkpoint',
+        );
+        expect(townEmitter.emit).toHaveBeenCalledTimes(1);
+      });
+
+      it('stores and broadcasts the configured snapshot calculated by the patrol', () => {
+        const config = {
+          name: 'Patrol Guide',
+          appearance: 'cozy-guide-male' as const,
+          personality: 'calm-mentor' as const,
+        };
+        town = new Town(nanoid(), false, nanoid(), townEmitter, config);
+        town.initializeNpc(runtimeData);
+        town.initializeNpcPatrol();
+        mockClear(townEmitter);
+
+        const expected = new NpcPatrol(defaultNpcWaypoints, NPC_PATROL_SPEED, NPC_PATROL_PAUSE_MS);
+        town.advanceNpcPatrol(1000);
+
+        expect(town.npc).toEqual({
+          ...npcData,
+          ...config,
+          location: expected.advance(1000),
+        });
+        expect(townEmitter.emit).toHaveBeenCalledTimes(1);
+        expect(townEmitter.emit).toHaveBeenCalledWith('npcUpdated', town.npc);
+      });
+
+      it('resets activity and broadcasts even when the patrol position is unchanged', () => {
+        town.initializeNpc(runtimeData);
+        town.initializeNpcPatrol();
+        town.updateNpcMovement(npcData.location, 'facing-player');
+        mockClear(townEmitter);
+
+        town.advanceNpcPatrol(0);
+
+        expect(town.npc).toEqual({ ...npcData, state: 'patrolling' });
+        expect(townEmitter.emit).toHaveBeenCalledTimes(1);
+        expect(townEmitter.emit).toHaveBeenCalledWith('npcUpdated', town.npc);
+      });
+
+      it('does not broadcast unchanged positions or repeated checkpoint pauses', () => {
+        town.initializeNpc(runtimeData);
+        town.initializeNpcPatrol();
+        mockClear(townEmitter);
+
+        town.advanceNpcPatrol(0);
+        expect(townEmitter.emit).not.toHaveBeenCalled();
+
+        const start = defaultNpcWaypoints[0];
+        const target = defaultNpcWaypoints[1];
+        const travelMs =
+          (Math.hypot(target.x - start.x, target.y - start.y) / NPC_PATROL_SPEED) * 1000;
+
+        town.advanceNpcPatrol(travelMs);
+        expect(town.npc?.location).toEqual({
+          ...target,
+          rotation: 'right',
+          moving: false,
+        });
+        expect(townEmitter.emit).toHaveBeenCalledTimes(1);
+
+        mockClear(townEmitter);
+        town.advanceNpcPatrol(100);
+        expect(townEmitter.emit).not.toHaveBeenCalled();
+      });
+
+      it('preserves progress on repeated setup and keeps towns independent', () => {
+        const otherEmitter = mockDeep<TownEmitter>();
+        const otherTown = new Town(nanoid(), false, nanoid(), otherEmitter);
+
+        town.initializeNpc(runtimeData);
+        town.initializeNpcPatrol();
+        otherTown.initializeNpc(runtimeData);
+        otherTown.initializeNpcPatrol();
+        mockClear(otherEmitter);
+
+        town.advanceNpcPatrol(500);
+        town.initializeNpcPatrol();
+        town.advanceNpcPatrol(500);
+
+        const expected = new NpcPatrol(defaultNpcWaypoints, NPC_PATROL_SPEED, NPC_PATROL_PAUSE_MS);
+        const location = expected.advance(1000);
+        expect(town.npc?.location.x).toBeCloseTo(location.x);
+        expect(town.npc?.location.y).toBeCloseTo(location.y);
+        expect(town.npc?.location.rotation).toBe(location.rotation);
+        expect(town.npc?.location.moving).toBe(location.moving);
+        expect(otherTown.npc).toEqual(npcData);
+        expect(otherEmitter.emit).not.toHaveBeenCalled();
+      });
+
+      describe('patrol timer', () => {
+        let clockMs: number;
+        let clockSpy: jest.SpyInstance;
+
+        beforeEach(() => {
+          jest.useFakeTimers();
+          clockMs = 0;
+          clockSpy = jest.spyOn(performance, 'now').mockImplementation(() => clockMs);
+          town.initializeNpc(runtimeData);
+          mockClear(townEmitter);
+        });
+
+        afterEach(() => {
+          town.stopNpcPatrol();
+          clockSpy.mockRestore();
+          jest.useRealTimers();
+        });
+
+        it('starts one timer and moves using actual elapsed time', () => {
+          town.startNpcPatrol();
+          town.startNpcPatrol();
+
+          expect(jest.getTimerCount()).toBe(1);
+
+          jest.advanceTimersByTime(99);
+          expect(townEmitter.emit).not.toHaveBeenCalled();
+
+          // Simulate a late callback: 250 ms passed instead of 100 ms.
+          clockMs = 250;
+          jest.advanceTimersByTime(1);
+
+          const start = defaultNpcWaypoints[0];
+          const location = town.npc?.location;
+          if (!location) {
+            throw new Error('Expected an initialized NPC location');
+          }
+
+          expect(Math.hypot(location.x - start.x, location.y - start.y)).toBeCloseTo(16.25);
+          expect(townEmitter.emit).toHaveBeenCalledTimes(1);
+        });
+
+        it('clears the timer when the town closes', () => {
+          town.startNpcPatrol();
+          town.disconnectAllPlayers();
+
+          expect(jest.getTimerCount()).toBe(0);
+          expect(townEmitter.emit).toHaveBeenCalledWith('townClosing');
+
+          const stopped = town.npc;
+          mockClear(townEmitter);
+          clockMs = 1000;
+          jest.advanceTimersByTime(1000);
+
+          expect(town.npc).toEqual(stopped);
+          expect(townEmitter.emit).not.toHaveBeenCalled();
+        });
+      });
     });
   });
 
