@@ -261,7 +261,7 @@ All of the earlier findings were confirmed:
 | "Catch Up on a Conversation" list: `"<topic> · <playerNames>"`, e.g. "Software Engineering Project · Taylor & Morgan" | `ActiveConversationAreaInfo.topic`, `.playerNames` |
 | One paragraph naming who said what: "Catch-up — Software Engineering Project: Taylor and Morgan discussed their project. They agreed to keep the demo simple…" | `CatchUpResponse.topic` + `.summary` |
 | *(not shown in the UI)* | `CatchUpResponse.bullets`: up to 5 `CatchUpBullet`s with `raisedBy`, so attribution can be tested (Story 3) |
-| "There are no current conversations yet. Please check back when players join the town." | an empty `ActiveConversationAreaInfo[]` |
+| "There are no current conversations yet." | an empty `ActiveConversationAreaInfo[]` |
 
 **Team decision:** the response includes **both** the `summary` paragraph (for the UI)
 **and** up to 5 structured bullets with `raisedBy`. Every name in `summary` must appear in
