@@ -161,13 +161,13 @@ export default function NPCChatModal({
   };
 
   const requestRecommendation = (request: RecommendationRequest) => {
-    // TODO(Task 3.3): call POST /towns/{townID}/npcs/{npcID}/recommendation instead
+    // TODO(Task 3.5): call POST /towns/{townID}/npcs/{npcID}/recommendation instead
     setView('chat');
     send(recommendationPrompt(request));
   };
 
   const requestCatchUp = (_request: CatchUpRequest, option: CatchUpOption) => {
-    // TODO(Story 3): call POST /towns/{townID}/npcs/{npcID}/catchUp. The LLM route has no chat
+    // TODO(Task 3.5): call POST /towns/{townID}/npcs/{npcID}/catchUp. The LLM route has no chat
     // history, so asking it here would only make up a summary.
     setView('chat');
     addLocalExchange(`Catch me up on "${option.topic}"`, CATCH_UP_PENDING_MESSAGE);
