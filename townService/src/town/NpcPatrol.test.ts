@@ -56,7 +56,7 @@ describe('NpcPatrol', () => {
     // Finish the remaining 50 ms of waiting, then walk for 100 ms.
     const location = patrol.advance(150);
 
-    expect(Math.hypot(location.x - target.x, location.y - target.y)).toBeCloseTo(6.5);
+    expect(Math.hypot(location.x - target.x, location.y - target.y)).toBeCloseTo(NPC_PATROL_SPEED * 0.1);
     expect(location.moving).toBe(true);
   });
 
