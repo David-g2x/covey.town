@@ -1,0 +1,168 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  FALLBACK_MESSAGE,
+  MAX_MESSAGE_LENGTH,
+  NpcChatMessage,
+  NpcChatPlayer,
+  NpcChatOptions,
+  streamNpcReply,
+} from '../../../classes/NpcChatClient';
+
+/** One bubble in the NPC chat feed */
+export type NpcChatFeedMessage = NpcChatMessage & {
+  id: number;
+  /** The NPC is still writing this reply */
+  streaming?: boolean;
+  /** This reply failed, and content holds the fallback message shown instead */
+  error?: boolean;
+  /**
+   * Not sent back to the LLM as conversation history: failed or empty replies, and bubbles the
+   * chat window made up locally rather than getting from the LLM
+   */
+  local?: boolean;
+};
+
+export type NpcChatStream = {
+  messages: NpcChatFeedMessage[];
+  /** Whether a reply is being streamed; only one can be in flight at a time */
+  isStreaming: boolean;
+  /** Sends a player message and streams the NPC's reply into the feed. Ignored while streaming */
+  send: (text: string) => void;
+  /** Adds a player bubble and an NPC bubble without asking the LLM */
+  addLocalExchange: (playerText: string, npcText: string) => void;
+  /** Cancels any reply in flight and empties the feed */
+  reset: () => void;
+};
+
+/** The messages to send the server as the conversation so far */
+export function chatHistory(messages: NpcChatFeedMessage[]): NpcChatMessage[] {
+  return messages
+    .filter(message => !message.local && !message.streaming && message.content.length > 0)
+    .map(({ role, content }) => ({ role, content }));
+}
+
+/**
+ * Keeps the chat feed with the NPC and streams its replies from POST /llm/stream token by token,
+ * so each reply is rendered progressively as it is written.
+ */
+export default function useNpcChatStream(
+  player: NpcChatPlayer,
+  options: Omit<NpcChatOptions, 'signal'> = {},
+): NpcChatStream {
+  const [messages, setMessages] = useState<NpcChatFeedMessage[]>([]);
+  const [isStreaming, setIsStreaming] = useState(false);
+  // Mirrors of the state above, so callbacks always see the latest values
+  const messagesRef = useRef<NpcChatFeedMessage[]>([]);
+  const abortRef = useRef<AbortController | undefined>();
+  const nextID = useRef(0);
+  const mountedRef = useRef(true);
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+
+  const update = useCallback((updater: (prev: NpcChatFeedMessage[]) => NpcChatFeedMessage[]) => {
+    messagesRef.current = updater(messagesRef.current);
+    if (mountedRef.current) {
+      setMessages(messagesRef.current);
+    }
+  }, []);
+
+  const updateMessage = useCallback(
+    (id: number, change: (message: NpcChatFeedMessage) => NpcChatFeedMessage) =>
+      update(prev => prev.map(message => (message.id === id ? change(message) : message))),
+    [update],
+  );
+
+  const send = useCallback(
+    (text: string) => {
+      const content = text.trim().slice(0, MAX_MESSAGE_LENGTH);
+      if (!content || abortRef.current) {
+        return;
+      }
+      const userMessage: NpcChatFeedMessage = { id: nextID.current++, role: 'user', content };
+      const replyID = nextID.current++;
+      const history = chatHistory([...messagesRef.current, userMessage]);
+      update(prev => [
+        ...prev,
+        userMessage,
+        { id: replyID, role: 'assistant', content: '', streaming: true },
+      ]);
+
+      const abortController = new AbortController();
+      abortRef.current = abortController;
+      setIsStreaming(true);
+
+      streamNpcReply(
+        player,
+        history,
+        {
+          onToken: token =>
+            updateMessage(replyID, message => ({ ...message, content: message.content + token })),
+          onDone: () =>
+            updateMessage(replyID, message => ({
+              ...message,
+              streaming: false,
+              local: message.content.length === 0,
+            })),
+          onError: errorMessage =>
+            updateMessage(replyID, message => ({
+              ...message,
+              content: errorMessage,
+              streaming: false,
+              error: true,
+              local: true,
+            })),
+        },
+        { ...optionsRef.current, signal: abortController.signal },
+      )
+        // Only rejects when the service URL is missing
+        .catch(() =>
+          updateMessage(replyID, message => ({
+            ...message,
+            content: FALLBACK_MESSAGE,
+            streaming: false,
+            error: true,
+            local: true,
+          })),
+        )
+        .finally(() => {
+          // A reset may already have started a fresh conversation
+          if (abortRef.current === abortController) {
+            abortRef.current = undefined;
+            if (mountedRef.current) {
+              setIsStreaming(false);
+            }
+          }
+        });
+    },
+    [player, update, updateMessage],
+  );
+
+  const addLocalExchange = useCallback(
+    (playerText: string, npcText: string) => {
+      update(prev => [
+        ...prev,
+        { id: nextID.current++, role: 'user', content: playerText, local: true },
+        { id: nextID.current++, role: 'assistant', content: npcText, local: true },
+      ]);
+    },
+    [update],
+  );
+
+  const reset = useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = undefined;
+    setIsStreaming(false);
+    update(() => []);
+  }, [update]);
+
+  // Stop paying for a reply nobody will read
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      abortRef.current?.abort();
+    };
+  }, []);
+
+  return { messages, isStreaming, send, addLocalExchange, reset };
+}
