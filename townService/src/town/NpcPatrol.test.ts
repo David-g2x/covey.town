@@ -121,4 +121,47 @@ describe('NpcPatrol', () => {
       moving: false,
     });
   });
+  describe('input validation', () => {
+    it.each([0, 1])('rejects a route with %s checkpoints', checkpointCount => {
+      const route = defaultNpcWaypoints.slice(0, checkpointCount);
+
+      expect(() => new NpcPatrol(route, 65)).toThrow(
+        'A patrol needs at least two checkpoints',
+      );
+    });
+
+    it.each([0, -1, NaN, Infinity, -Infinity])('rejects invalid speed %s', speed => {
+      expect(() => new NpcPatrol(defaultNpcWaypoints, speed)).toThrow(
+        'Patrol speed must be finite and greater than zero',
+      );
+    });
+
+    it.each([-1, NaN, Infinity, -Infinity])('rejects invalid pause %s', pauseMs => {
+      expect(() => new NpcPatrol(defaultNpcWaypoints, 65, pauseMs)).toThrow(
+        'Checkpoint pause must be finite and nonnegative',
+      );
+    });
+
+    describe.each(['x', 'y'] as const)('%s coordinate', axis => {
+      it.each([-1, NaN, Infinity, -Infinity])('rejects invalid coordinate %s', value => {
+        const route = defaultNpcWaypoints.map(point => ({ ...point }));
+        route[0][axis] = value;
+
+        expect(() => new NpcPatrol(route, 65)).toThrow(
+          'Checkpoint coordinates must be finite and nonnegative',
+        );
+      });
+    });
+
+    it.each([-1, NaN, Infinity, -Infinity])('rejects invalid elapsed time %s', elapsedMs => {
+      const patrol = new NpcPatrol(defaultNpcWaypoints, 65, 350);
+      const startingLocation = patrol.location;
+
+      expect(() => patrol.advance(elapsedMs)).toThrow(
+        'Elapsed time must be finite and nonnegative',
+      );
+      expect(patrol.location).toEqual(startingLocation);
+    });
+  });
+
 });
