@@ -100,7 +100,7 @@ describe('NpcPatrol', () => {
     const forward = patrol.advance(loopMs);
 
     expect(forward.rotation).toBe('right');
-    expect(Math.hypot(forward.x - start.x, forward.y - start.y)).toBeCloseTo(6.5);
+    expect(Math.hypot(forward.x - start.x, forward.y - start.y)).toBeCloseTo(NPC_PATROL_SPEED * 0.1);
   });
 
   it('keeps patrols independent and protects stored coordinates', () => {
