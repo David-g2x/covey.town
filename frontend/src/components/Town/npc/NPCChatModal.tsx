@@ -114,6 +114,7 @@ export default function NPCChatModal({
   const [draft, setDraft] = useState('');
   // The panel's own scroll area; scrolled directly so the page around the map never moves
   const feedScrollRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   // Whether this panel paused the game, so it only ever undoes its own pause
   const pausedByUs = useRef(false);
 
@@ -152,6 +153,27 @@ export default function NPCChatModal({
 
   const close = useCallback(() => townController.closeNpcChat(), [townController]);
 
+  // Escape closes the chat wherever focus is, since opening it with E leaves focus on the game.
+  // The exception is typing in a text field outside the panel (e.g. a conversation-area chat),
+  // which may use Escape for itself.
+  useEffect(() => {
+    if (!isOpen) {
+      return;
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') {
+        return;
+      }
+      const focused = document.activeElement;
+      const typingElsewhere = isTextField(focused) && !panelRef.current?.contains(focused);
+      if (!typingElsewhere) {
+        close();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, close]);
+
   const sendDraft = (event: React.FormEvent) => {
     event.preventDefault();
     if (draft.trim() && !isStreaming) {
@@ -173,6 +195,7 @@ export default function NPCChatModal({
     addLocalExchange(`Catch me up on "${option.topic}"`, CATCH_UP_PENDING_MESSAGE);
   };
 
+  //TODO: refresh the catch-up list when topics or occupants change (it only refreshes when areas are added or removed)
   const catchUpOptions: CatchUpOption[] = useMemo(
     () =>
       conversationAreas
@@ -191,6 +214,7 @@ export default function NPCChatModal({
 
   return (
     <Flex
+      ref={panelRef}
       role='dialog'
       aria-label={`Chat with ${npc.name}`}
       data-testid='npc-chat-panel'
@@ -211,11 +235,6 @@ export default function NPCChatModal({
       fontSize='sm'
       onFocus={event => setTyping(isTextField(event.target))}
       onBlur={() => setTyping(false)}
-      onKeyDown={event => {
-        if (event.key === 'Escape') {
-          close();
-        }
-      }}
       sx={{ '@keyframes npcChatBlink': { '50%': { opacity: 0 } } }}>
       <Flex align='center' gap={3} px={3} py={2} borderBottomWidth='1px'>
         <NpcAvatar />
