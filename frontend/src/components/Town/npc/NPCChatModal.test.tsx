@@ -203,6 +203,30 @@ describe('NPCChatModal', () => {
       expect(townController.closeNpcChat).toHaveBeenCalled();
     });
 
+    it('Closes on Escape when nothing in the panel has focus', async () => {
+      renderModal();
+      openChat();
+      await screen.findByPlaceholderText('Ask anything...');
+      // Opening with E leaves focus on the game, outside the panel
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      expect(townController.closeNpcChat).toHaveBeenCalled();
+    });
+
+    it('Stays open on Escape while typing in a text field outside the panel', async () => {
+      const otherChat = document.createElement('input');
+      document.body.appendChild(otherChat);
+      try {
+        renderModal();
+        openChat();
+        await screen.findByPlaceholderText('Ask anything...');
+        otherChat.focus();
+        fireEvent.keyDown(otherChat, { key: 'Escape' });
+        expect(townController.closeNpcChat).not.toHaveBeenCalled();
+      } finally {
+        otherChat.remove();
+      }
+    });
+
     it('Closes when the controller ends the chat', async () => {
       renderModal();
       openChat();
@@ -224,6 +248,42 @@ describe('NPCChatModal', () => {
       await screen.findByPlaceholderText('Ask anything...');
       expect(screen.queryByText('hello')).toBeNull();
       expect(screen.queryByText('Hi there')).toBeNull();
+    });
+
+    it('Cancels a reply that is still streaming when closed, and never shows it after reopening', async () => {
+      renderModal();
+      openChat();
+      sendMessage('hello');
+      await stream.push(sse('token', { token: 'Half a ' }));
+      expect(npcBubbles()[0]).toHaveTextContent('Half a');
+
+      act(() => townController.closeNpcChat());
+      await waitFor(() => expect(screen.queryByText('hello')).toBeNull());
+      const firstRequest = stream.mock.mock.calls[0][1] as RequestInit;
+      expect(firstRequest.signal?.aborted).toBe(true);
+
+      openChat();
+      await screen.findByPlaceholderText('Ask anything...');
+      // The rest of the old reply arrives late; it must not reach the new conversation
+      await stream.push(sse('token', { token: 'reply' }) + sse('done', {}));
+      expect(screen.queryByText('hello')).toBeNull();
+      expect(screen.queryByText(/Half a/)).toBeNull();
+      expect(screen.queryByText(/reply/)).toBeNull();
+      expect(screen.queryByText(FALLBACK_MESSAGE)).toBeNull();
+      expect(npcBubbles()).toHaveLength(0);
+      expect(screen.queryByTestId('npc-chat-typing-cursor')).toBeNull();
+
+      // The new conversation streams normally and sends none of the old one as history
+      stream.reset();
+      sendMessage('new question');
+      await waitFor(() => expect(stream.requests).toHaveLength(2));
+      expect(stream.requests[1].body).toEqual({
+        townID: 'town-1',
+        messages: [{ role: 'user', content: 'new question' }],
+      });
+      await stream.push(sse('token', { token: 'Fresh answer' }) + sse('done', {}));
+      expect(await screen.findByText('Fresh answer')).toBeInTheDocument();
+      expect(npcBubbles()).toHaveLength(1);
     });
   });
 
