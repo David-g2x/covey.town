@@ -528,6 +528,7 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
      * return to the login screen
      */
     this._socket.on('townClosing', () => {
+      this.closeNpcChat();
       this.emit('disconnect');
       this._loginController.setTownController(null);
     });

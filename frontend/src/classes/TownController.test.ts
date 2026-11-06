@@ -345,6 +345,52 @@ describe('TownController', () => {
 
         expect(testController.npcChatOpen).toBe(true);
       });
+
+      it('Keeps the chat open when the player walks out of range, but cannot reopen it from there', () => {
+        receiveNpc(npcData);
+        testController.setNearNpc(true);
+        testController.openNpcChat();
+        const chatListener = jest.fn();
+        testController.addListener('npcChatChanged', chatListener);
+
+        testController.setNearNpc(false);
+
+        expect(testController.isNearNpc).toBe(false);
+        expect(testController.npcChatOpen).toBe(true);
+        expect(chatListener).not.toHaveBeenCalled();
+
+        // Once closed out of range, it only opens again after walking back
+        testController.closeNpcChat();
+        expect(testController.openNpcChat()).toBe(false);
+        testController.setNearNpc(true);
+        expect(testController.openNpcChat()).toBe(true);
+      });
+
+      it('Closes the chat when we disconnect', () => {
+        receiveNpc(npcData);
+        testController.setNearNpc(true);
+        testController.openNpcChat();
+        const chatListener = jest.fn();
+        testController.addListener('npcChatChanged', chatListener);
+
+        testController.disconnect();
+
+        expect(chatListener.mock.calls).toEqual([[false]]);
+        expect(testController.npcChatOpen).toBe(false);
+      });
+
+      it('Closes the chat when the town closes', () => {
+        receiveNpc(npcData);
+        testController.setNearNpc(true);
+        testController.openNpcChat();
+        const chatListener = jest.fn();
+        testController.addListener('npcChatChanged', chatListener);
+
+        getEventListener(mockSocket, 'townClosing')();
+
+        expect(chatListener.mock.calls).toEqual([[false]]);
+        expect(testController.npcChatOpen).toBe(false);
+      });
     });
   });
   describe('isWithinNpcChatRange', () => {
