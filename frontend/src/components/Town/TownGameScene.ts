@@ -1,7 +1,7 @@
 import assert from 'assert';
 import Phaser from 'phaser';
 import PlayerController, { MOVEMENT_SPEED } from '../../classes/PlayerController';
-import TownController from '../../classes/TownController';
+import TownController, { isWithinNpcChatRange } from '../../classes/TownController';
 import { NpcModel, PlayerLocation } from '../../types/CoveyTownSocket';
 import { Callback } from '../VideoCall/VideoFrontend/types';
 import Interactable from './Interactable';
@@ -26,6 +26,12 @@ function interactableTypeForObjectType(type: string): any {
   }
 }
 
+/** Distance above the NPC's center of its name label */
+const NPC_LABEL_OFFSET_Y = 40;
+/** Distance above the NPC's center of the chat prompt, which sits just above the name label */
+const NPC_PROMPT_OFFSET_Y = 66;
+export const NPC_PROMPT_TEXT = 'Press [E] to Chat';
+
 // Original inspiration and code from:
 // https://medium.com/@michaelwesthadley/modular-game-worlds-in-phaser-3-tilemaps-1-958fc7e6bbd6
 export default class TownGameScene extends Phaser.Scene {
@@ -40,6 +46,11 @@ export default class TownGameScene extends Phaser.Scene {
   private _npcSprite?: Phaser.GameObjects.Sprite;
 
   private _npcLabel?: Phaser.GameObjects.Text;
+
+  /** Floating "Press [E] to Chat" prompt shown above the NPC while our player is near it */
+  private _npcPrompt?: Phaser.GameObjects.Text;
+
+  private _npcChatKey?: Phaser.Input.Keyboard.Key;
 
   private _interactables: Interactable[] = [];
 
@@ -155,13 +166,26 @@ export default class TownGameScene extends Phaser.Scene {
         .setDepth(6);
 
       this._npcLabel = this.add
-        .text(location.x, location.y - 40, npc.name, {
+        .text(location.x, location.y - NPC_LABEL_OFFSET_Y, npc.name, {
           font: '18px monospace',
           color: '#ffffff',
           backgroundColor: '#202530',
         })
         .setOrigin(0.5, 1)
         .setDepth(20);
+
+      this._npcPrompt = this.add
+        .text(location.x, location.y - NPC_PROMPT_OFFSET_Y, NPC_PROMPT_TEXT, {
+          font: '16px monospace',
+          color: '#1a202c',
+          backgroundColor: '#fefcbf',
+          padding: { x: 8, y: 4 },
+        })
+        .setOrigin(0.5, 1)
+        .setDepth(25)
+        .setInteractive({ useHandCursor: true })
+        .on('pointerdown', () => this._tryOpenNpcChat());
+      this._refreshNpcPrompt();
     }
 
     const sprite = this._npcSprite;
@@ -188,7 +212,8 @@ export default class TownGameScene extends Phaser.Scene {
       duration: 100,
       ease: 'Linear',
       onUpdate: () => {
-        label.setPosition(sprite.x, sprite.y - 40);
+        label.setPosition(sprite.x, sprite.y - NPC_LABEL_OFFSET_Y);
+        this._npcPrompt?.setPosition(sprite.x, sprite.y - NPC_PROMPT_OFFSET_Y);
       },
     });
   };
@@ -202,11 +227,52 @@ export default class TownGameScene extends Phaser.Scene {
     this._npcSprite = undefined;
     this._npcLabel?.destroy();
     this._npcLabel = undefined;
+    this._npcPrompt?.destroy();
+    this._npcPrompt = undefined;
+  }
+
+  /** Shows the chat prompt only while our player is near the NPC and not already chatting */
+  private _refreshNpcPrompt = (): void => {
+    this._npcPrompt?.setVisible(
+      this.coveyTownController.isNearNpc && !this.coveyTownController.npcChatOpen,
+    );
+  };
+
+  /** Opens the NPC chat when the player presses E or clicks the prompt while it is showing */
+  private _tryOpenNpcChat = (): void => {
+    if (this._paused || this.coveyTownController.paused) {
+      return;
+    }
+    // E is not captured, so ignore it while the player is typing in a text field elsewhere
+    const active = document.activeElement;
+    if (
+      active instanceof HTMLInputElement ||
+      active instanceof HTMLTextAreaElement ||
+      (active instanceof HTMLElement && active.isContentEditable)
+    ) {
+      return;
+    }
+    this.coveyTownController.openNpcChat();
+  };
+
+  /** Tells the controller whether our player is within chatting range of the NPC */
+  private _updateNpcProximity(): void {
+    const ourSprite = this.coveyTownController.ourPlayer.gameObjects?.sprite;
+    const npcSprite = this._npcSprite;
+    this.coveyTownController.setNearNpc(
+      ourSprite !== undefined &&
+        npcSprite !== undefined &&
+        isWithinNpcChatRange(ourSprite.getCenter(), npcSprite.getCenter()),
+    );
   }
 
   /** Removes the NPC listener and display when this scene closes. */
   private _cleanupNpc = (): void => {
     this.coveyTownController.removeListener('npcUpdated', this._onNpcUpdated);
+    this.coveyTownController.removeListener('npcProximityChange', this._refreshNpcPrompt);
+    this.coveyTownController.removeListener('npcChatChanged', this._refreshNpcPrompt);
+    this._npcChatKey?.off('down', this._tryOpenNpcChat);
+    this._npcChatKey = undefined;
     this.events.off(Phaser.Scenes.Events.SHUTDOWN, this._cleanupNpc);
     this.events.off(Phaser.Scenes.Events.DESTROY, this._cleanupNpc);
     this._removeNpcDisplay();
@@ -358,6 +424,8 @@ export default class TownGameScene extends Phaser.Scene {
         });
         this.coveyTownController.emitMovement(this._lastLocation);
       }
+
+      this._updateNpcProximity();
 
       //Update the location for the labels of all of the other players
       for (const player of this._players) {
@@ -594,6 +662,13 @@ export default class TownGameScene extends Phaser.Scene {
     // Listen after the atlas and walking animations are ready.
     this.coveyTownController.removeListener('npcUpdated', this._onNpcUpdated);
     this.coveyTownController.addListener('npcUpdated', this._onNpcUpdated);
+    this.coveyTownController.removeListener('npcProximityChange', this._refreshNpcPrompt);
+    this.coveyTownController.addListener('npcProximityChange', this._refreshNpcPrompt);
+    this.coveyTownController.removeListener('npcChatChanged', this._refreshNpcPrompt);
+    this.coveyTownController.addListener('npcChatChanged', this._refreshNpcPrompt);
+    // Not captured (false), so the E key still reaches text fields when the game is paused
+    this._npcChatKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E, false);
+    this._npcChatKey.on('down', this._tryOpenNpcChat);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this._cleanupNpc);
     this.events.once(Phaser.Scenes.Events.DESTROY, this._cleanupNpc);
 

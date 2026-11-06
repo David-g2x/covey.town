@@ -1,12 +1,13 @@
 import React from 'react';
 import Phaser from 'phaser';
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import useTownController from '../../hooks/useTownController';
 import SocialSidebar from '../SocialSidebar/SocialSidebar';
 import NewConversationModal from './interactables/NewCoversationModal';
 import TownGameScene from './TownGameScene';
 import GameAreaWrapper from './interactables/GamesArea';
 import ConversationAreaChat from './interactables/ConversationAreaChat';
+import NPCChatModal, { NPC_CHAT_PANEL_MARGIN_PX } from './npc/NPCChatModal';
 import useChatContext from '../VideoCall/VideoFrontend/hooks/useChatContext/useChatContext';
 import ChatWindow from '../VideoCall/VideoFrontend/components/ChatWindow/ChatWindow';
 import clsx from 'clsx';
@@ -45,6 +46,25 @@ export default function TownMap(): JSX.Element {
   const coveyTownController = useTownController();
   const { isChatWindowOpen } = useChatContext();
   const classes = useStyles();
+
+  // The sidebar's width depends on its contents, so measure it to keep the NPC chat beside it
+  const sidebarRef = useRef<HTMLDivElement>(null);
+  const [sidebarWidthPx, setSidebarWidthPx] = useState(0);
+  useEffect(() => {
+    const sidebar = sidebarRef.current;
+    if (!sidebar) {
+      return;
+    }
+    const measure = () => setSidebarWidthPx(sidebar.getBoundingClientRect().width);
+    measure();
+    if (typeof ResizeObserver === 'undefined') {
+      window.addEventListener('resize', measure);
+      return () => window.removeEventListener('resize', measure);
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(sidebar);
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     const config = {
@@ -91,8 +111,10 @@ export default function TownMap(): JSX.Element {
         <ChatWindow />
       </aside>
 
+      <NPCChatModal rightOffsetPx={sidebarWidthPx + NPC_CHAT_PANEL_MARGIN_PX} />
+
       <div id='map-container' />
-      <div id='social-container'>
+      <div id='social-container' ref={sidebarRef}>
         <SocialSidebar />
       </div>
     </div>
