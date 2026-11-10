@@ -229,3 +229,11 @@ so the close is not echoed back. `setNearNpc(false)` now also closes an open cha
 closes the window immediately rather than waiting for the server's answer; the server's own
 out-of-range check is idempotent with it. The range rule and the reason for the server's extra
 tolerance are in [npc-backend-design.md](npc-backend-design.md), under Task 3.7.
+
+`TownGameScene._tryOpenNpcChat` emits one `playerMovement` with the sprite's current
+`getBounds().centerX/centerY` just before opening the chat. `update()` only emits when the
+rotation or the moving flag changes, never on position alone, so a player who walks to the NPC
+in a straight line and presses **E** while still moving would otherwise leave the server holding
+the position from where that walk began — and the server's range check would reject them. It goes
+out on the same socket as `npcChatStarted`, so it arrives first. `update()`'s emit rule is
+unchanged.

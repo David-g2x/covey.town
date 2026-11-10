@@ -252,8 +252,35 @@ export default class TownGameScene extends Phaser.Scene {
     ) {
       return;
     }
+    this._sendFreshLocationBeforeOpeningNpcChat();
     this.coveyTownController.openNpcChat();
   };
+
+  /**
+   * Sends our current position before the chat opens, so the server judges `npcChatStarted`
+   * against where we are now.
+   *
+   * `update()` only emits `playerMovement` when the rotation or the moving flag changes, so a
+   * player who walks to the NPC in a straight line and presses E while still moving leaves the
+   * server holding the position from where that walk began, and the server's range check would
+   * reject them. This goes out on the same socket as `npcChatStarted`, so it arrives first.
+   *
+   * Does nothing when the chat is already open, when we are not near the NPC (the controller
+   * would refuse to open it anyway), or before the first `update()` has recorded a location.
+   */
+  private _sendFreshLocationBeforeOpeningNpcChat(): void {
+    if (this.coveyTownController.npcChatOpen || !this.coveyTownController.isNearNpc) {
+      return;
+    }
+    const sprite = this.coveyTownController.ourPlayer.gameObjects?.sprite;
+    if (!sprite || !this._lastLocation) {
+      return;
+    }
+    const bounds = sprite.getBounds();
+    this._lastLocation.x = bounds.centerX;
+    this._lastLocation.y = bounds.centerY;
+    this.coveyTownController.emitMovement(this._lastLocation);
+  }
 
   /** Tells the controller whether our player is within chatting range of the NPC */
   private _updateNpcProximity(): void {
