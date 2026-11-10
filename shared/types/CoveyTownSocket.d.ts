@@ -185,13 +185,15 @@ export interface TownActivitySnapshot {
 }
 
 /**
- * Body of a recommendation request to the AI Town Guide. If neither field is set, the guide
- * recommends the best overall activity.
+ * Body of a recommendation request to the AI Town Guide. If neither interactableID nor
+ * interests is set, the guide recommends the most popular activity.
  *
- * Planned routes (implemented in Task 3.3, not yet added):
- * - GET  /towns/{townID}/npcs/{npcID}/activities -> ActivitySummary[]
+ * Route (Task 3.6), which requires X-Session-Token:
  * - POST /towns/{townID}/npcs/{npcID}/recommendation, body RecommendationRequest
  *   -> RecommendationResponse
+ *
+ * Planned route (not yet added):
+ * - GET  /towns/{townID}/npcs/{npcID}/activities -> ActivitySummary[]
  */
 export interface RecommendationRequest {
   /** The activity the player picked from the "Find an Activity" list */
@@ -201,15 +203,22 @@ export interface RecommendationRequest {
    * @maxLength 300
    */
   interests?: string;
+  /**
+   * True when `interests` is the player's reply to a 'follow_up' response. The guide asks only
+   * one follow-up question: if this reply matches nothing either, it recommends the most
+   * popular activity.
+   */
+  isFollowUp?: boolean;
 }
 
 /**
  * Outcome of a recommendation request:
  * - 'ok': a recommendation was made
- * - 'follow_up': the guide needs more information and asks a follow-up question
+ * - 'follow_up': nothing matches the player's interests, so the guide asks whether an
+ *   alternative would do; send the player's reply with isFollowUp set
  * - 'town_quiet': there are no active areas
  * - 'no_longer_active': the picked activity ended before the guide answered
- * - 'turn_limit': the player reached the 5-turn cap for this conversation
+ * - 'turn_limit': the player reached the 8-turn cap for this conversation
  * - 'llm_unavailable': the LLM failed or took longer than 5 s
  */
 export type RecommendationStatus =
@@ -225,7 +234,7 @@ export interface RecommendationResponse {
   status: RecommendationStatus;
   /** Text of one chat bubble */
   text: string;
-  /** The recommended activity, when there is one */
+  /** The recommended activity for 'ok', or the alternative being suggested for 'follow_up' */
   activity?: ActivitySummary;
 }
 
