@@ -218,3 +218,14 @@ from `GET .../conversationAreas` instead, so it follows `areasServedBy`.
 3. **Area chat history after a refresh.** The area chat panel loads history from
    `GET chatMessages`, which returns nothing for conversation areas today. It should switch to
    the per-area buffer (Task 2.8) once that is readable from a route.
+
+## Task 3.7: Proximity session lifecycle (#45)
+
+`TownController` now tells the server when the NPC chat opens and closes, so the NPC stops and
+resumes its patrol: `openNpcChat()` emits `npcChatStarted(npc.id)` when it actually opens, and
+`closeNpcChat()` emits `npcChatEnded(npc.id)` when it actually closes. A server-sent
+`npcChatClosed` closes the window through a private `_closeNpcChat(false)`, which skips the emit
+so the close is not echoed back. `setNearNpc(false)` now also closes an open chat, so walking away
+closes the window immediately rather than waiting for the server's answer; the server's own
+out-of-range check is idempotent with it. The range rule and the reason for the server's extra
+tolerance are in [npc-backend-design.md](npc-backend-design.md), under Task 3.7.

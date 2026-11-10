@@ -346,7 +346,7 @@ describe('TownController', () => {
         expect(testController.npcChatOpen).toBe(true);
       });
 
-      it('Keeps the chat open when the player walks out of range, but cannot reopen it from there', () => {
+      it('Closes the chat when the player walks out of range, and cannot reopen it from there', () => {
         receiveNpc(npcData);
         testController.setNearNpc(true);
         testController.openNpcChat();
@@ -356,14 +356,83 @@ describe('TownController', () => {
         testController.setNearNpc(false);
 
         expect(testController.isNearNpc).toBe(false);
-        expect(testController.npcChatOpen).toBe(true);
-        expect(chatListener).not.toHaveBeenCalled();
+        expect(testController.npcChatOpen).toBe(false);
+        expect(chatListener.mock.calls).toEqual([[false]]);
 
-        // Once closed out of range, it only opens again after walking back
-        testController.closeNpcChat();
+        // It only opens again after walking back
         expect(testController.openNpcChat()).toBe(false);
         testController.setNearNpc(true);
         expect(testController.openNpcChat()).toBe(true);
+      });
+
+      describe('telling the server (Task 3.7)', () => {
+        /** The npcIDs this controller sent for one client-to-server event, in order */
+        const emitted = (event: 'npcChatStarted' | 'npcChatEnded'): string[] =>
+          mockSocket.emit.mock.calls
+            .filter(eachCall => eachCall[0] === event)
+            .map(eachCall => eachCall[1] as string);
+
+        beforeEach(() => {
+          receiveNpc(npcData);
+          testController.setNearNpc(true);
+          mockSocket.emit.mockClear();
+        });
+
+        it('Emits npcChatStarted when the chat actually opens, and not again', () => {
+          expect(testController.openNpcChat()).toBe(true);
+          expect(emitted('npcChatStarted')).toEqual([npcData.id]);
+
+          testController.openNpcChat();
+          expect(emitted('npcChatStarted')).toEqual([npcData.id]);
+        });
+        it('Emits nothing when opening is refused because we are out of range', () => {
+          testController.setNearNpc(false);
+          mockSocket.emit.mockClear();
+
+          expect(testController.openNpcChat()).toBe(false);
+          expect(emitted('npcChatStarted')).toEqual([]);
+        });
+        it('Emits npcChatEnded when the chat actually closes, and not again', () => {
+          testController.openNpcChat();
+          mockSocket.emit.mockClear();
+
+          testController.closeNpcChat();
+          expect(emitted('npcChatEnded')).toEqual([npcData.id]);
+
+          testController.closeNpcChat();
+          expect(emitted('npcChatEnded')).toEqual([npcData.id]);
+        });
+        it('Emits npcChatEnded when walking out of range closes the chat', () => {
+          testController.openNpcChat();
+          mockSocket.emit.mockClear();
+
+          testController.setNearNpc(false);
+
+          expect(testController.npcChatOpen).toBe(false);
+          expect(emitted('npcChatEnded')).toEqual([npcData.id]);
+        });
+        it('Closes on npcChatClosed from the server without echoing npcChatEnded back', () => {
+          testController.openNpcChat();
+          mockSocket.emit.mockClear();
+          const chatListener = jest.fn();
+          testController.addListener('npcChatChanged', chatListener);
+
+          getEventListener(mockSocket, 'npcChatClosed')(npcData.id);
+
+          expect(testController.npcChatOpen).toBe(false);
+          expect(chatListener.mock.calls).toEqual([[false]]);
+          expect(emitted('npcChatEnded')).toEqual([]);
+        });
+        it('Ignores npcChatClosed when no chat is open, emitting nothing', () => {
+          const chatListener = jest.fn();
+          testController.addListener('npcChatChanged', chatListener);
+
+          getEventListener(mockSocket, 'npcChatClosed')(npcData.id);
+
+          expect(testController.npcChatOpen).toBe(false);
+          expect(chatListener).not.toHaveBeenCalled();
+          expect(emitted('npcChatEnded')).toEqual([]);
+        });
       });
 
       it('Closes the chat when we disconnect', () => {

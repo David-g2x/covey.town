@@ -321,6 +321,12 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
     if (near !== this._isNearNpc) {
       this._isNearNpc = near;
       this.emit('npcProximityChange', near);
+      if (!near) {
+        // Close straight away rather than waiting for the server to notice the walk-away and
+        // answer with npcChatClosed. The npcChatEnded this sends releases the NPC; the server's
+        // own out-of-range check is idempotent with it.
+        this.closeNpcChat();
+      }
     }
   }
 
@@ -337,15 +343,36 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
     if (!this._npcChatOpen && this._npcInternal && this._isNearNpc) {
       this._npcChatOpen = true;
       this.emit('npcChatChanged', true);
+      // Tells the server to stop the NPC. It checks the range itself and answers with
+      // npcChatClosed if it disagrees, which closes this window again.
+      this._socket.emit('npcChatStarted', this._npcInternal.id);
     }
     return this._npcChatOpen;
   }
 
-  /** Ends the chat with the NPC, telling the chat window to close and reset */
+  /**
+   * Ends the chat with the NPC, telling the chat window to close and reset, and telling the
+   * server so that it can release the NPC.
+   */
   public closeNpcChat(): void {
-    if (this._npcChatOpen) {
-      this._npcChatOpen = false;
-      this.emit('npcChatChanged', false);
+    this._closeNpcChat(true);
+  }
+
+  /**
+   * Closes the NPC chat window, if it is open.
+   *
+   * @param notifyServer whether to send npcChatEnded. False when the server is the one that
+   *                     closed the chat, so that npcChatClosed is not echoed back to it.
+   */
+  private _closeNpcChat(notifyServer: boolean): void {
+    if (!this._npcChatOpen) {
+      return;
+    }
+    const npcID = this._npcInternal?.id;
+    this._npcChatOpen = false;
+    this.emit('npcChatChanged', false);
+    if (notifyServer && npcID !== undefined) {
+      this._socket.emit('npcChatEnded', npcID);
     }
   }
 
@@ -499,6 +526,13 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
     /**
      * When NPC data is received, update local state and emit an event to the controller's event listeners.
      */
+    /**
+     * The server ended our NPC chat: we walked out of range, or it rejected our npcChatStarted.
+     * Closes the window without echoing npcChatEnded back.
+     */
+    this._socket.on('npcChatClosed', () => {
+      this._closeNpcChat(false);
+    });
     this._socket.on('npcUpdated', npc => {
       this._npc = npc;
     });

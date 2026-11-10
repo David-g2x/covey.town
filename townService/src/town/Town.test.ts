@@ -740,7 +740,9 @@ describe('Town', () => {
         let clockSpy: jest.SpyInstance;
 
         beforeEach(() => {
-          jest.useFakeTimers();
+          // doNotFake performance: Node >= 20 makes the global read-only, so letting
+          // @sinonjs/fake-timers hijack it throws. This test fakes the clock with the spy below.
+          jest.useFakeTimers({ doNotFake: ['performance'] });
           clockMs = 0;
           clockSpy = jest.spyOn(performance, 'now').mockImplementation(() => clockMs);
           town.initializeNpc(runtimeData);
@@ -1844,6 +1846,333 @@ describe('Town', () => {
       alice.moveTo(outsideAreas.x, outsideAreas.y);
       expect(clearedAreas()).toEqual(['Name1']);
       expect(bufferTown.conversationChatBuffer.hasSession('Name2')).toBe(true);
+    });
+  });
+
+  describe('NPC chat sessions (Task 3.7)', () => {
+    const npcStart = defaultNpcWaypoints[0];
+    /** 50px from the NPC: inside the 96px radius */
+    const nearNpc = { x: npcStart.x + 50, y: npcStart.y };
+    /** 200px from the NPC: outside the radius even with the tolerance */
+    const farFromNpc = { x: npcStart.x + 200, y: npcStart.y };
+    const runtimeNpc: Pick<NpcModel, 'id' | 'location' | 'state'> = {
+      id: 'town-guide',
+      location: { ...npcStart, rotation: 'front', moving: false },
+      state: 'patrolling',
+    };
+
+    let alice: MockedPlayer;
+    let bob: MockedPlayer;
+    let alicePlayer: Player;
+    let bobPlayer: Player;
+    let clockMs: number;
+    let clockSpy: jest.SpyInstance;
+
+    /** Invokes a client-to-server NPC chat event as if that player's client had sent it */
+    function chatStarted(who: MockedPlayer, npcID = runtimeNpc.id): void {
+      getEventListener(who.socket, 'npcChatStarted')(npcID);
+    }
+    function chatEnded(who: MockedPlayer, npcID = runtimeNpc.id): void {
+      getEventListener(who.socket, 'npcChatEnded')(npcID);
+    }
+
+    /** The npcIDs this player's own socket was told to close, in order */
+    function closedFor(who: MockedPlayer): string[] {
+      return who.socket.emit.mock.calls
+        .filter(eachCall => eachCall[0] === 'npcChatClosed')
+        .map(eachCall => eachCall[1] as string);
+    }
+
+    /** The NPC states broadcast to the town, in order */
+    function broadcastStates(): string[] {
+      return townEmitter.emit.mock.calls
+        .filter(eachCall => eachCall[0] === 'npcUpdated')
+        .map(eachCall => (eachCall[1] as NpcModel).state);
+    }
+
+    beforeEach(async () => {
+      jest.useFakeTimers({ doNotFake: ['performance'] });
+      clockMs = 0;
+      clockSpy = jest.spyOn(performance, 'now').mockImplementation(() => clockMs);
+
+      alice = mockPlayer(town.townID);
+      alicePlayer = await town.addPlayer(alice.userName, alice.socket);
+      alice.player = alicePlayer;
+      bob = mockPlayer(town.townID);
+      bobPlayer = await town.addPlayer(bob.userName, bob.socket);
+      bob.player = bobPlayer;
+
+      town.initializeNpc(runtimeNpc);
+      mockReset(townEmitter);
+      alice.socket.emit.mockClear();
+      bob.socket.emit.mockClear();
+    });
+
+    afterEach(() => {
+      town.stopNpcPatrol();
+      clockSpy.mockRestore();
+      jest.useRealTimers();
+    });
+
+    /** Moves a player without going through the socket, so no proximity check runs */
+    function placeOutsideSocket(who: Player, at: { x: number; y: number }): void {
+      who.location = { ...at, rotation: 'front', moving: false };
+    }
+
+    describe('starting a chat', () => {
+      it('Pauses the patrol and broadcasts facing-player when a nearby player starts', () => {
+        town.startNpcPatrol();
+        expect(jest.getTimerCount()).toBe(1);
+        alice.moveTo(nearNpc.x, nearNpc.y);
+        mockReset(townEmitter);
+
+        chatStarted(alice);
+
+        expect(town.npcChatterIDs.has(alicePlayer.id)).toBe(true);
+        expect(jest.getTimerCount()).toBe(0);
+        expect(town.npc?.state).toBe('facing-player');
+        expect(town.npc?.location.moving).toBe(false);
+        expect(broadcastStates()).toEqual(['facing-player']);
+        expect(closedFor(alice)).toEqual([]);
+      });
+      it('Rejects a player who is out of range and tells them to close', () => {
+        town.startNpcPatrol();
+        alice.moveTo(farFromNpc.x, farFromNpc.y);
+        mockReset(townEmitter);
+        alice.socket.emit.mockClear();
+
+        chatStarted(alice);
+
+        expect(town.npcChatterIDs.size).toBe(0);
+        expect(closedFor(alice)).toEqual([runtimeNpc.id]);
+        // The NPC keeps patrolling: no pause, no state change
+        expect(jest.getTimerCount()).toBe(1);
+        expect(town.npc?.state).toBe('patrolling');
+        expect(broadcastStates()).toEqual([]);
+      });
+      it('Rejects an ID that is not this town’s NPC', () => {
+        town.startNpcPatrol();
+        alice.moveTo(nearNpc.x, nearNpc.y);
+        mockReset(townEmitter);
+        alice.socket.emit.mockClear();
+
+        chatStarted(alice, 'some-other-npc');
+
+        expect(town.npcChatterIDs.size).toBe(0);
+        expect(closedFor(alice)).toEqual(['some-other-npc']);
+        expect(jest.getTimerCount()).toBe(1);
+        expect(town.npc?.state).toBe('patrolling');
+        expect(broadcastStates()).toEqual([]);
+      });
+      it('Does nothing for a town that has no NPC', async () => {
+        const npcLessTown = new Town(nanoid(), false, nanoid(), townEmitter);
+        const carol = mockPlayer(npcLessTown.townID);
+        await npcLessTown.addPlayer(carol.userName, carol.socket);
+        mockReset(townEmitter);
+        carol.socket.emit.mockClear();
+
+        getEventListener(carol.socket, 'npcChatStarted')(runtimeNpc.id);
+
+        expect(npcLessTown.npcChatterIDs.size).toBe(0);
+        expect(closedFor(carol)).toEqual([runtimeNpc.id]);
+        expect(npcLessTown.npc).toBeUndefined();
+        expect(broadcastStates()).toEqual([]);
+      });
+      it('Ignores a second start from the same player, keeping one session', () => {
+        town.startNpcPatrol();
+        alice.moveTo(nearNpc.x, nearNpc.y);
+        chatStarted(alice);
+        mockReset(townEmitter);
+
+        chatStarted(alice);
+
+        expect(town.npcChatterIDs.size).toBe(1);
+        expect(broadcastStates()).toEqual([]);
+      });
+      it('Does not start the patrol timer when it was never running', () => {
+        alice.moveTo(nearNpc.x, nearNpc.y);
+        chatStarted(alice);
+        expect(jest.getTimerCount()).toBe(0);
+
+        chatEnded(alice);
+
+        expect(town.npcChatterIDs.size).toBe(0);
+        expect(town.npc?.state).toBe('patrolling');
+        expect(jest.getTimerCount()).toBe(0);
+      });
+    });
+
+    describe('walking away', () => {
+      beforeEach(() => {
+        town.startNpcPatrol();
+        alice.moveTo(nearNpc.x, nearNpc.y);
+        chatStarted(alice);
+        mockReset(townEmitter);
+        alice.socket.emit.mockClear();
+      });
+
+      it('Closes the chat and resumes the patrol when the player leaves the radius', () => {
+        alice.moveTo(farFromNpc.x, farFromNpc.y);
+
+        expect(town.npcChatterIDs.size).toBe(0);
+        expect(closedFor(alice)).toEqual([runtimeNpc.id]);
+        expect(town.npc?.state).toBe('patrolling');
+        expect(jest.getTimerCount()).toBe(1);
+      });
+      it('Keeps the chat open while the player moves around inside the radius', () => {
+        alice.moveTo(nearNpc.x + 10, nearNpc.y + 10);
+
+        expect(town.npcChatterIDs.has(alicePlayer.id)).toBe(true);
+        expect(closedFor(alice)).toEqual([]);
+        expect(town.npc?.state).toBe('facing-player');
+        expect(jest.getTimerCount()).toBe(0);
+      });
+      it('Closes only once, even if the player keeps walking away', () => {
+        alice.moveTo(farFromNpc.x, farFromNpc.y);
+        alice.moveTo(farFromNpc.x + 100, farFromNpc.y);
+
+        expect(closedFor(alice)).toEqual([runtimeNpc.id]);
+      });
+      it('Leaves a player who was never chatting alone', () => {
+        bob.socket.emit.mockClear();
+        bob.moveTo(farFromNpc.x, farFromNpc.y);
+
+        expect(closedFor(bob)).toEqual([]);
+        // alice is still chatting, so the NPC stays stopped
+        expect(town.npc?.state).toBe('facing-player');
+        expect(jest.getTimerCount()).toBe(0);
+      });
+    });
+
+    describe('ending a chat', () => {
+      beforeEach(() => {
+        town.startNpcPatrol();
+        alice.moveTo(nearNpc.x, nearNpc.y);
+        chatStarted(alice);
+        mockReset(townEmitter);
+        alice.socket.emit.mockClear();
+      });
+
+      it('Resumes the patrol on npcChatEnded, with no npcChatClosed echoed back', () => {
+        chatEnded(alice);
+
+        expect(town.npcChatterIDs.size).toBe(0);
+        expect(town.npc?.state).toBe('patrolling');
+        expect(broadcastStates()).toEqual(['patrolling']);
+        expect(jest.getTimerCount()).toBe(1);
+        expect(closedFor(alice)).toEqual([]);
+      });
+      it('Ends the chat whatever NPC ID the client names', () => {
+        chatEnded(alice, 'some-other-npc');
+
+        expect(town.npcChatterIDs.size).toBe(0);
+        expect(town.npc?.state).toBe('patrolling');
+      });
+      it('Resumes the patrol when the chatting player disconnects, with no emit to them', () => {
+        getEventListener(alice.socket, 'disconnect')('unknown');
+
+        expect(town.npcChatterIDs.size).toBe(0);
+        expect(town.npc?.state).toBe('patrolling');
+        expect(jest.getTimerCount()).toBe(1);
+        expect(closedFor(alice)).toEqual([]);
+      });
+      it('Ignores npcChatEnded from a player who was not chatting', () => {
+        chatEnded(bob);
+
+        expect(town.npcChatterIDs.has(alicePlayer.id)).toBe(true);
+        expect(town.npc?.state).toBe('facing-player');
+        expect(jest.getTimerCount()).toBe(0);
+      });
+    });
+
+    describe('two players chatting', () => {
+      beforeEach(() => {
+        town.startNpcPatrol();
+        alice.moveTo(nearNpc.x, nearNpc.y);
+        bob.moveTo(nearNpc.x, nearNpc.y + 20);
+        chatStarted(alice);
+        chatStarted(bob);
+        mockReset(townEmitter);
+      });
+
+      it('Stops the NPC once, not once per chatter', () => {
+        expect(town.npcChatterIDs.size).toBe(2);
+        expect(jest.getTimerCount()).toBe(0);
+      });
+      it('Stays paused while one of them is still chatting', () => {
+        chatEnded(alice);
+
+        expect(town.npcChatterIDs.size).toBe(1);
+        expect(town.npc?.state).toBe('facing-player');
+        expect(broadcastStates()).toEqual([]);
+        expect(jest.getTimerCount()).toBe(0);
+      });
+      it('Resumes once both have left', () => {
+        chatEnded(alice);
+        bob.moveTo(farFromNpc.x, farFromNpc.y);
+
+        expect(town.npcChatterIDs.size).toBe(0);
+        expect(town.npc?.state).toBe('patrolling');
+        expect(broadcastStates()).toEqual(['patrolling']);
+        expect(jest.getTimerCount()).toBe(1);
+      });
+    });
+
+    describe('resuming the route', () => {
+      it('Continues from where the patrol stopped rather than restarting it', () => {
+        town.startNpcPatrol();
+        // Walk the route for 400ms of patrol time before anyone interrupts
+        clockMs = 400;
+        jest.advanceTimersByTime(100);
+        const pausedAt = town.npc?.location;
+        if (!pausedAt) {
+          throw new Error('Expected an initialized NPC location');
+        }
+        expect(Math.hypot(pausedAt.x - npcStart.x, pausedAt.y - npcStart.y)).toBeGreaterThan(20);
+
+        placeOutsideSocket(alicePlayer, { x: pausedAt.x, y: pausedAt.y });
+        chatStarted(alice);
+        expect(town.npc?.location.x).toBeCloseTo(pausedAt.x);
+        expect(town.npc?.location.y).toBeCloseTo(pausedAt.y);
+
+        // Time passes while the NPC is stopped; it must not be credited to the route
+        clockMs = 5000;
+        chatEnded(alice);
+        expect(town.npc?.location.x).toBeCloseTo(pausedAt.x);
+        expect(town.npc?.location.y).toBeCloseTo(pausedAt.y);
+
+        // The next tick continues from the pause point, by one tick's worth of travel
+        clockMs = 5100;
+        jest.advanceTimersByTime(100);
+        const resumed = town.npc?.location;
+        if (!resumed) {
+          throw new Error('Expected an initialized NPC location');
+        }
+        const stepped = Math.hypot(resumed.x - pausedAt.x, resumed.y - pausedAt.y);
+        expect(stepped).toBeCloseTo((NPC_PATROL_SPEED * 100) / 1000);
+        // and it did NOT jump back to the start
+        expect(Math.hypot(resumed.x - npcStart.x, resumed.y - npcStart.y)).toBeGreaterThan(
+          Math.hypot(pausedAt.x - npcStart.x, pausedAt.y - npcStart.y) - 1,
+        );
+      });
+    });
+
+    describe('town shutdown', () => {
+      it('Clears the chatters and does not restart the patrol', () => {
+        town.startNpcPatrol();
+        alice.moveTo(nearNpc.x, nearNpc.y);
+        chatStarted(alice);
+        expect(jest.getTimerCount()).toBe(0);
+
+        town.disconnectAllPlayers();
+
+        expect(town.npcChatterIDs.size).toBe(0);
+        expect(jest.getTimerCount()).toBe(0);
+
+        // Each socket's disconnect handler still fires; none of them may restart the timer
+        getEventListener(alice.socket, 'disconnect')('unknown');
+        expect(jest.getTimerCount()).toBe(0);
+      });
     });
   });
 });
