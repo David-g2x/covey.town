@@ -576,3 +576,69 @@ replaced, so the window runs from `topicSetAt` to the *most recent* entry. That 
 what they already read before leaving. The alternative — keeping the first entry — would stop
 them from ever catching up on what they missed while away, which is the case Story 3 is about.
 The buffer does not track what a player has read.
+
+## Task 3.9: Conversation area catch-up list route (#47)
+
+User Story 3: the guide shows the player a list of active conversations to catch up on, and
+the player picks one. This task adds the route for that list. The summary itself
+(`POST .../catchUp`) is not part of it; see Task 3.10 (#48).
+
+| File | Purpose |
+| --- | --- |
+| `townService/src/town/npc/ConversationAreaList.ts` | `listActiveConversationAreas`: builds the list from a town |
+| `townService/src/town/npc/CatchUpController.ts` | the REST route |
+
+### The route
+
+```
+GET /towns/{townID}/npcs/{npcID}/conversationAreas -> ActiveConversationAreaInfo[]
+```
+
+It requires the `X-Session-Token` of a player in that town. An unknown town, an invalid token
+or an NPC id the town does not have returns 400. The only NPC id today is `town-guide`.
+
+Each entry is one conversation:
+
+| Field | From |
+| --- | --- |
+| `interactableID`, `areaName` | the area's ID (the tilemap object's name) |
+| `topic` | the area's topic |
+| `occupantCount`, `playerNames` | the area's occupants and their `userName`s |
+| `topicSetAt` | `town.conversationChatBuffer.topicSetAt(areaID)` |
+| `messageCount` | `town.conversationChatBuffer.messageCount(areaID)` |
+
+The list is sorted by `occupantCount`, highest first, then by area name. It is empty when no
+conversation is active, which is Story 3's "No Active Area" case.
+
+### Which areas are listed
+
+A conversation area is listed only if all of these hold:
+
+- it has a topic and at least one occupant;
+- it has a live chat session (Task 2.8), which starts when the topic is set with someone
+  inside and ends when the last occupant leaves;
+- it is in `areasServedBy(npcID)`, which also drops the config's `excludedAreas`
+  ("Tic Tac Toe 2").
+
+The player who asks does not have to be in the conversation: the point is to catch up before
+joining.
+
+`messageCount` counts every message of the session, not only the ones the asking player missed.
+A count of 0 means nothing has been said since the topic was set, which is Story 3's "Nothing
+Missed" case. What one player missed is `getWindow(areaID, playerID)`, used by the summary.
+
+### Decisions
+
+- **The whole town, not only the guide's room.** Story 3 says the guide lists the conversations
+  "in that room". The list follows `areasServedBy`, and `town-guide` serves every zone today,
+  so it covers the whole town. The guide's room is the Basement, which has a single usable
+  conversation area, so a list limited to it could only ever show one table. Changing
+  `servesZones` to `['Basement']` would limit the list to the room, but it would limit Story
+  2's recommendations too, because both read the same setting. Limiting only catch-up needs a
+  filter of its own here, by `spawnZoneFor(npcID)`.
+- **No check that the player is within 3 tiles of the NPC.** Task 1.7 planned one. The NPC does
+  not stop for a nearby player yet (#45), so a check against a walking NPC would reject requests
+  at random, and most towns have no spawned NPC yet (#41). The chat window can only be opened
+  near the NPC, so the client enforces the range for now.
+- **Its own controller.** `CatchUpController` holds the catch-up routes, so `POST .../catchUp`
+  can be added to it.
