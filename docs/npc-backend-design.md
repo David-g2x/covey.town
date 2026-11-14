@@ -576,3 +576,84 @@ replaced, so the window runs from `topicSetAt` to the *most recent* entry. That 
 what they already read before leaving. The alternative — keeping the first entry — would stop
 them from ever catching up on what they missed while away, which is the case Story 3 is about.
 The buffer does not track what a player has read.
+
+## Task 3.5: Activity snapshot, interest parsing and activity filtering (#43)
+
+User Story 2: the guide recommends live activities that fit what the player asked for. This
+task adds the two pieces that decide *which* activities fit. It adds no route and makes no LLM
+call: Task 3.6 (#44) decides what to recommend from these results, and adds the route.
+
+| File | Purpose |
+| --- | --- |
+| `townService/src/town/npc/ActivitySnapshot.ts` | `buildActivitySnapshot`: the town's live activities |
+| `townService/src/town/npc/InterestMatcher.ts` | `parseInterests` and `filterActivities` |
+
+### The snapshot
+
+`buildActivitySnapshot(town, now?)` returns a `TownActivitySnapshot`. It takes any object with
+`townID`, `players`, `interactables` and `npcAreaConfig`, so a `Town` can be passed as is.
+
+An area is included only if all of these hold:
+
+- it is active, by the "Inclusion rules" table under Task 1.5;
+- the guide serves it: it is in `areasServedBy('town-guide')`, which also drops the config's
+  `excludedAreas` ("Tic Tac Toe 2");
+- the config places it in a zone, which becomes `location.zone`.
+
+Activities are sorted by `occupantCount`, highest first, so `activities[0]` is the most popular.
+Ties are ordered by area name, so the order does not depend on the order of the tilemap.
+
+For a game, `playerNames` are the people playing and `occupantCount` also counts spectators.
+`hasOpenSeat` is true while the game has fewer than 2 players.
+
+The snapshot is built on demand and is not cached. It reads state the server already holds, so
+it is cheap, and a cached copy could list an activity that has already ended.
+
+### Keywords
+
+`parseInterests(text)` turns `RecommendationRequest.interests` into keywords:
+
+1. Only the first 300 characters are read.
+2. The text is lowercased and split on anything that is not a letter or a digit. Apostrophes
+   are removed first, so "I'm" becomes "im".
+3. Single characters are dropped.
+4. A trailing "s" is removed from words of 4 or more letters that do not end in "ss", so
+   "games" becomes "game".
+5. Filler words are dropped ("the", "want", "something", "fun", "activity", ...).
+6. Repeated keywords are dropped.
+
+"I'm in the mood for a quick strategy game" gives `['quick', 'strategy', 'game']`. A request
+made only of filler words ("I want to do something fun") gives no keywords.
+
+### Matching
+
+`filterActivities(activities, keywords)` returns `{ activity, matchedKeywords }` for every
+activity that matches at least one keyword. A keyword matches when it equals a whole word of:
+
+| Source | Example |
+| --- | --- |
+| the area name | "basement" matches "Basement TV" |
+| the topic, for a conversation | "music" matches the topic "Music and concerts" |
+| the game's name | "connect" matches a Connect Four game |
+| a word for the activity's kind | "watch" matches any video, "chat" any conversation, "play" any game |
+
+The words for each kind are a fixed list in `InterestMatcher.ts` (`kindWords`).
+
+Results are ordered by the number of keywords matched, then by `occupantCount`, then by area
+name. With no keywords, or when nothing matches, the result is empty: choosing a fallback is
+Task 3.6.
+
+### Decisions
+
+- **Matching is done in code, not by the LLM.** It is deterministic, costs nothing and can be
+  unit tested. The LLM is only needed to word the reply.
+- **Whole words only.** "cook" does not match "Cooking tips". This rules out false matches such
+  as "art" inside "party", and misses some near matches. Word forms that matter ("chatting",
+  "watching") are listed in `kindWords`.
+- **Player names are never matched.** "Alex" is not an interest.
+- **A video's URL is never matched.** It says nothing about what the video is, so a video can
+  only match by its area name or by a word for its kind.
+- **Keywords are safe to reuse.** They contain only letters and digits, so text typed by a
+  player cannot carry punctuation or markup into a later prompt through them. The raw
+  `interests` text is still untrusted and must go through `sanitizeUntrustedText` if it is
+  ever put in a prompt.
