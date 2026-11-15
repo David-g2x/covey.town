@@ -141,12 +141,6 @@ describe('decideRecommendation', () => {
         activity: connectFour,
       });
     });
-    it('Asks a follow-up question when the interests are only filler words', () => {
-      expect(decide({ interests: 'something fun, please' })).toEqual({
-        status: 'follow_up',
-        activity: connectFour,
-      });
-    });
     it('Recommends the most popular activity if nothing matches after the follow-up', () => {
       expect(decide({ interests: 'gardening', isFollowUp: true })).toEqual({
         status: 'ok',
@@ -166,11 +160,14 @@ describe('decideRecommendation', () => {
     );
   });
 
-  describe('when the player gave no interests', () => {
+  describe('when the interests have no keywords', () => {
     it.each<[string, RecommendationRequest]>([
       ['no interests field', {}],
       ['empty interests', { interests: '' }],
       ['interests made of spaces', { interests: '   ' }],
+      // No follow-up: the player asked for nothing in particular, so nothing failed to match
+      ['interests made only of filler words', { interests: 'something fun, please' }],
+      ['a filler-only question', { interests: 'anything fun?' }],
       ['an empty reply to a follow-up question', { interests: '', isFollowUp: true }],
     ])('Recommends the most popular activity for %s', (_label, request) => {
       expect(decide(request)).toEqual({

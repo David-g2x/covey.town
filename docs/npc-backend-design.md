@@ -209,7 +209,7 @@ POST /towns/{townID}/npcs/{npcID}/recommendation  body RecommendationRequest
 | --- | --- | --- |
 | `ok` | The guide recommends a live activity that has players in it, naming them | "Alex and Sam are playing Connect Four. This is a good choice if…" |
 | `ok` (no pick, no clear interest) | **Most-popular fallback:** recommend `activities[0]` | Same bubble, for the most popular activity |
-| `follow_up` | **Follow-up question** when the player's request is too vague to match | Guide bubble asking a question; the player can type a reply |
+| `follow_up` | **Follow-up question** when nothing live matches what the player asked for | Guide bubble asking a question; the player can type a reply |
 | `town_quiet` | **Town quiet:** no active areas | "There are no ongoing activities yet. Please check back when more players join the town." |
 | `no_longer_active` | The picked activity ended between listing and picking (the snapshot is out of date) | Bubble saying it has ended, and the list is refreshed |
 | `turn_limit` | **8-turn cap** per conversation with the guide (Task 4.3) | Final bubble; the player can start over |
@@ -695,9 +695,9 @@ request arrives, so only activities that are live at that moment can be recommen
 | 2 | `interactableID` is set and that activity is live | `ok` | the picked activity |
 | 3 | `interactableID` is set and that activity has ended | `no_longer_active` | none |
 | 4 | A live activity matches `interests` (Task 3.5) | `ok` | the best match |
-| 5 | `interests` has text, nothing matches, `isFollowUp` is not set | `follow_up` | the most popular activity, as the alternative being suggested |
+| 5 | `interests` has keywords, nothing matches, `isFollowUp` is not set | `follow_up` | the most popular activity, as the alternative being suggested |
 | 6 | Nothing matches and `isFollowUp` is set | `ok` | the most popular activity |
-| 7 | No `interests` at all | `ok` | the most popular activity |
+| 7 | No keywords in `interests`: none given, or only filler words ("anything fun?") | `ok` | the most popular activity |
 
 Rows 5, 6 and 1 are the three fallbacks of Story 2: a follow-up question that suggests an
 alternative, then the most popular activity, then "the town is quiet".
