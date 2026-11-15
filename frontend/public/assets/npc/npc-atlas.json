@@ -1,0 +1,2414 @@
+{
+  "frames": {
+    "sky-explorer-male-back": {
+      "frame": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-male-back-walk.000": {
+      "frame": {
+        "x": 16,
+        "y": 12,
+        "w": 16,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-male-back-walk.001": {
+      "frame": {
+        "x": 32,
+        "y": 12,
+        "w": 16,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-male-back-walk.002": {
+      "frame": {
+        "x": 48,
+        "y": 12,
+        "w": 16,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-male-back-walk.003": {
+      "frame": {
+        "x": 64,
+        "y": 12,
+        "w": 16,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-male-front": {
+      "frame": {
+        "x": 81,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-male-front-walk.000": {
+      "frame": {
+        "x": 97,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-male-front-walk.001": {
+      "frame": {
+        "x": 113,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-male-front-walk.002": {
+      "frame": {
+        "x": 129,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-male-front-walk.003": {
+      "frame": {
+        "x": 145,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-male-left": {
+      "frame": {
+        "x": 161,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-male-left-walk.000": {
+      "frame": {
+        "x": 177,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-male-left-walk.001": {
+      "frame": {
+        "x": 193,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-male-left-walk.002": {
+      "frame": {
+        "x": 209,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-male-left-walk.003": {
+      "frame": {
+        "x": 225,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-male-right": {
+      "frame": {
+        "x": 241,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-male-right-walk.000": {
+      "frame": {
+        "x": 257,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-male-right-walk.001": {
+      "frame": {
+        "x": 273,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-male-right-walk.002": {
+      "frame": {
+        "x": 289,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-male-right-walk.003": {
+      "frame": {
+        "x": 305,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-male-back": {
+      "frame": {
+        "x": 0,
+        "y": 44,
+        "w": 16,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-male-back-walk.000": {
+      "frame": {
+        "x": 16,
+        "y": 44,
+        "w": 16,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-male-back-walk.001": {
+      "frame": {
+        "x": 32,
+        "y": 44,
+        "w": 16,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-male-back-walk.002": {
+      "frame": {
+        "x": 48,
+        "y": 44,
+        "w": 16,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-male-back-walk.003": {
+      "frame": {
+        "x": 64,
+        "y": 44,
+        "w": 16,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-male-front": {
+      "frame": {
+        "x": 81,
+        "y": 43,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-male-front-walk.000": {
+      "frame": {
+        "x": 97,
+        "y": 43,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-male-front-walk.001": {
+      "frame": {
+        "x": 113,
+        "y": 43,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-male-front-walk.002": {
+      "frame": {
+        "x": 129,
+        "y": 43,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-male-front-walk.003": {
+      "frame": {
+        "x": 145,
+        "y": 43,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-male-left": {
+      "frame": {
+        "x": 161,
+        "y": 44,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-male-left-walk.000": {
+      "frame": {
+        "x": 177,
+        "y": 45,
+        "w": 14,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-male-left-walk.001": {
+      "frame": {
+        "x": 193,
+        "y": 44,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-male-left-walk.002": {
+      "frame": {
+        "x": 209,
+        "y": 45,
+        "w": 14,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-male-left-walk.003": {
+      "frame": {
+        "x": 225,
+        "y": 44,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-male-right": {
+      "frame": {
+        "x": 241,
+        "y": 44,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-male-right-walk.000": {
+      "frame": {
+        "x": 257,
+        "y": 45,
+        "w": 14,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-male-right-walk.001": {
+      "frame": {
+        "x": 273,
+        "y": 44,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-male-right-walk.002": {
+      "frame": {
+        "x": 289,
+        "y": 45,
+        "w": 14,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-male-right-walk.003": {
+      "frame": {
+        "x": 305,
+        "y": 44,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-male-back": {
+      "frame": {
+        "x": 0,
+        "y": 76,
+        "w": 16,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-male-back-walk.000": {
+      "frame": {
+        "x": 16,
+        "y": 76,
+        "w": 16,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-male-back-walk.001": {
+      "frame": {
+        "x": 32,
+        "y": 76,
+        "w": 16,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-male-back-walk.002": {
+      "frame": {
+        "x": 48,
+        "y": 76,
+        "w": 16,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-male-back-walk.003": {
+      "frame": {
+        "x": 64,
+        "y": 76,
+        "w": 16,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-male-front": {
+      "frame": {
+        "x": 81,
+        "y": 75,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-male-front-walk.000": {
+      "frame": {
+        "x": 97,
+        "y": 75,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-male-front-walk.001": {
+      "frame": {
+        "x": 113,
+        "y": 75,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-male-front-walk.002": {
+      "frame": {
+        "x": 129,
+        "y": 75,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-male-front-walk.003": {
+      "frame": {
+        "x": 145,
+        "y": 75,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-male-left": {
+      "frame": {
+        "x": 161,
+        "y": 76,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-male-left-walk.000": {
+      "frame": {
+        "x": 177,
+        "y": 77,
+        "w": 14,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-male-left-walk.001": {
+      "frame": {
+        "x": 193,
+        "y": 76,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-male-left-walk.002": {
+      "frame": {
+        "x": 209,
+        "y": 77,
+        "w": 14,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-male-left-walk.003": {
+      "frame": {
+        "x": 225,
+        "y": 76,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-male-right": {
+      "frame": {
+        "x": 241,
+        "y": 76,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-male-right-walk.000": {
+      "frame": {
+        "x": 257,
+        "y": 77,
+        "w": 14,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-male-right-walk.001": {
+      "frame": {
+        "x": 273,
+        "y": 76,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-male-right-walk.002": {
+      "frame": {
+        "x": 289,
+        "y": 77,
+        "w": 14,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-male-right-walk.003": {
+      "frame": {
+        "x": 305,
+        "y": 76,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-female-back": {
+      "frame": {
+        "x": 0,
+        "y": 108,
+        "w": 16,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-female-back-walk.000": {
+      "frame": {
+        "x": 16,
+        "y": 108,
+        "w": 16,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-female-back-walk.001": {
+      "frame": {
+        "x": 32,
+        "y": 108,
+        "w": 16,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-female-back-walk.002": {
+      "frame": {
+        "x": 48,
+        "y": 108,
+        "w": 16,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-female-back-walk.003": {
+      "frame": {
+        "x": 64,
+        "y": 108,
+        "w": 16,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-female-front": {
+      "frame": {
+        "x": 81,
+        "y": 107,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-female-front-walk.000": {
+      "frame": {
+        "x": 97,
+        "y": 107,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-female-front-walk.001": {
+      "frame": {
+        "x": 113,
+        "y": 107,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-female-front-walk.002": {
+      "frame": {
+        "x": 129,
+        "y": 107,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-female-front-walk.003": {
+      "frame": {
+        "x": 145,
+        "y": 107,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-female-left": {
+      "frame": {
+        "x": 161,
+        "y": 108,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-female-left-walk.000": {
+      "frame": {
+        "x": 177,
+        "y": 109,
+        "w": 14,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-female-left-walk.001": {
+      "frame": {
+        "x": 193,
+        "y": 108,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-female-left-walk.002": {
+      "frame": {
+        "x": 209,
+        "y": 109,
+        "w": 14,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-female-left-walk.003": {
+      "frame": {
+        "x": 225,
+        "y": 108,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-female-right": {
+      "frame": {
+        "x": 241,
+        "y": 108,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-female-right-walk.000": {
+      "frame": {
+        "x": 257,
+        "y": 109,
+        "w": 14,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-female-right-walk.001": {
+      "frame": {
+        "x": 273,
+        "y": 108,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-female-right-walk.002": {
+      "frame": {
+        "x": 289,
+        "y": 109,
+        "w": 14,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "sky-explorer-female-right-walk.003": {
+      "frame": {
+        "x": 305,
+        "y": 108,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-female-back": {
+      "frame": {
+        "x": 0,
+        "y": 140,
+        "w": 16,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-female-back-walk.000": {
+      "frame": {
+        "x": 16,
+        "y": 140,
+        "w": 16,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-female-back-walk.001": {
+      "frame": {
+        "x": 32,
+        "y": 140,
+        "w": 16,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-female-back-walk.002": {
+      "frame": {
+        "x": 48,
+        "y": 140,
+        "w": 16,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-female-back-walk.003": {
+      "frame": {
+        "x": 64,
+        "y": 140,
+        "w": 16,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-female-front": {
+      "frame": {
+        "x": 81,
+        "y": 139,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-female-front-walk.000": {
+      "frame": {
+        "x": 97,
+        "y": 139,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-female-front-walk.001": {
+      "frame": {
+        "x": 113,
+        "y": 139,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-female-front-walk.002": {
+      "frame": {
+        "x": 129,
+        "y": 139,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-female-front-walk.003": {
+      "frame": {
+        "x": 145,
+        "y": 139,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-female-left": {
+      "frame": {
+        "x": 161,
+        "y": 140,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-female-left-walk.000": {
+      "frame": {
+        "x": 177,
+        "y": 141,
+        "w": 14,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-female-left-walk.001": {
+      "frame": {
+        "x": 193,
+        "y": 140,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-female-left-walk.002": {
+      "frame": {
+        "x": 209,
+        "y": 141,
+        "w": 14,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-female-left-walk.003": {
+      "frame": {
+        "x": 225,
+        "y": 140,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-female-right": {
+      "frame": {
+        "x": 241,
+        "y": 140,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-female-right-walk.000": {
+      "frame": {
+        "x": 257,
+        "y": 141,
+        "w": 14,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-female-right-walk.001": {
+      "frame": {
+        "x": 273,
+        "y": 140,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-female-right-walk.002": {
+      "frame": {
+        "x": 289,
+        "y": 141,
+        "w": 14,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "cozy-guide-female-right-walk.003": {
+      "frame": {
+        "x": 305,
+        "y": 140,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-female-back": {
+      "frame": {
+        "x": 0,
+        "y": 172,
+        "w": 16,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-female-back-walk.000": {
+      "frame": {
+        "x": 16,
+        "y": 172,
+        "w": 16,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-female-back-walk.001": {
+      "frame": {
+        "x": 32,
+        "y": 172,
+        "w": 16,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-female-back-walk.002": {
+      "frame": {
+        "x": 48,
+        "y": 172,
+        "w": 16,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-female-back-walk.003": {
+      "frame": {
+        "x": 64,
+        "y": 172,
+        "w": 16,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 0,
+        "y": 12,
+        "w": 16,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-female-front": {
+      "frame": {
+        "x": 81,
+        "y": 171,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-female-front-walk.000": {
+      "frame": {
+        "x": 97,
+        "y": 171,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-female-front-walk.001": {
+      "frame": {
+        "x": 113,
+        "y": 171,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-female-front-walk.002": {
+      "frame": {
+        "x": 129,
+        "y": 171,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-female-front-walk.003": {
+      "frame": {
+        "x": 145,
+        "y": 171,
+        "w": 14,
+        "h": 21
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 11,
+        "w": 14,
+        "h": 21
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-female-left": {
+      "frame": {
+        "x": 161,
+        "y": 172,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-female-left-walk.000": {
+      "frame": {
+        "x": 177,
+        "y": 173,
+        "w": 14,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-female-left-walk.001": {
+      "frame": {
+        "x": 193,
+        "y": 172,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-female-left-walk.002": {
+      "frame": {
+        "x": 209,
+        "y": 173,
+        "w": 14,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-female-left-walk.003": {
+      "frame": {
+        "x": 225,
+        "y": 172,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-female-right": {
+      "frame": {
+        "x": 241,
+        "y": 172,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-female-right-walk.000": {
+      "frame": {
+        "x": 257,
+        "y": 173,
+        "w": 14,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-female-right-walk.001": {
+      "frame": {
+        "x": 273,
+        "y": 172,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-female-right-walk.002": {
+      "frame": {
+        "x": 289,
+        "y": 173,
+        "w": 14,
+        "h": 19
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 13,
+        "w": 14,
+        "h": 19
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    },
+    "tech-friend-female-right-walk.003": {
+      "frame": {
+        "x": 305,
+        "y": 172,
+        "w": 14,
+        "h": 20
+      },
+      "rotated": false,
+      "trimmed": true,
+      "spriteSourceSize": {
+        "x": 1,
+        "y": 12,
+        "w": 14,
+        "h": 20
+      },
+      "sourceSize": {
+        "w": 16,
+        "h": 32
+      }
+    }
+  },
+  "meta": {
+    "app": "frontend/scripts/gen_npc_models.py",
+    "image": "npc-atlas.png",
+    "format": "RGBA8888",
+    "size": {
+      "w": 320,
+      "h": 192
+    },
+    "scale": "1"
+  }
+}
