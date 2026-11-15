@@ -355,23 +355,13 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
    * server so that it can release the NPC.
    */
   public closeNpcChat(): void {
-    this._closeNpcChat(true);
-  }
-
-  /**
-   * Closes the NPC chat window, if it is open.
-   *
-   * @param notifyServer whether to send npcChatEnded. False when the server is the one that
-   *                     closed the chat, so that npcChatClosed is not echoed back to it.
-   */
-  private _closeNpcChat(notifyServer: boolean): void {
     if (!this._npcChatOpen) {
       return;
     }
     const npcID = this._npcInternal?.id;
     this._npcChatOpen = false;
     this.emit('npcChatChanged', false);
-    if (notifyServer && npcID !== undefined) {
+    if (npcID !== undefined) {
       this._socket.emit('npcChatEnded', npcID);
     }
   }
@@ -528,10 +518,15 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
      */
     /**
      * The server ended our NPC chat: we walked out of range, or it rejected our npcChatStarted.
-     * Closes the window without echoing npcChatEnded back.
+     *
+     * Answers with npcChatEnded like any other close, rather than staying silent. A rejection of
+     * an earlier npcChatStarted can arrive after we have closed and reopened the window, and
+     * closing silently there would leave the server holding us in _npcChatters with the NPC
+     * stopped for the whole town. The server ignores npcChatEnded from a player who is not
+     * chatting, so the redundant case costs nothing.
      */
     this._socket.on('npcChatClosed', () => {
-      this._closeNpcChat(false);
+      this.closeNpcChat();
     });
     this._socket.on('npcUpdated', npc => {
       this._npc = npc;

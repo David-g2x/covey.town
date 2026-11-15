@@ -224,8 +224,11 @@ from `GET .../conversationAreas` instead, so it follows `areasServedBy`.
 `TownController` now tells the server when the NPC chat opens and closes, so the NPC stops and
 resumes its patrol: `openNpcChat()` emits `npcChatStarted(npc.id)` when it actually opens, and
 `closeNpcChat()` emits `npcChatEnded(npc.id)` when it actually closes. A server-sent
-`npcChatClosed` closes the window through a private `_closeNpcChat(false)`, which skips the emit
-so the close is not echoed back. `setNearNpc(false)` now also closes an open chat, so walking away
+`npcChatClosed` closes the window through the same `closeNpcChat()`, so it answers with
+`npcChatEnded` like any other close: a rejection of an earlier `npcChatStarted` can arrive after
+the player has reopened the window, and closing silently there would leave the server holding them
+as a chatter with the NPC stopped. The server ignores `npcChatEnded` from a player who is not
+chatting. `setNearNpc(false)` now also closes an open chat, so walking away
 closes the window immediately rather than waiting for the server's answer; the server's own
 out-of-range check is idempotent with it. The range rule and the reason for the server's extra
 tolerance are in [npc-backend-design.md](npc-backend-design.md), under Task 3.7.

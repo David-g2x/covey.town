@@ -2076,6 +2076,37 @@ describe('Town', () => {
         expect(jest.getTimerCount()).toBe(1);
         expect(closedFor(alice)).toEqual([]);
       });
+      it('Drops a chatting player who starts again from out of range, resuming the patrol', () => {
+        // Their window is open and the server has them in _npcChatters; a start request from out
+        // of range must release the NPC, not just tell them to close.
+        placeOutsideSocket(alicePlayer, farFromNpc);
+
+        chatStarted(alice);
+
+        expect(town.npcChatterIDs.size).toBe(0);
+        expect(closedFor(alice)).toEqual([runtimeNpc.id]);
+        expect(town.npc?.state).toBe('patrolling');
+        expect(jest.getTimerCount()).toBe(1);
+      });
+      it('Releases the NPC even when removing the player throws', () => {
+        // _removePlayer calls the interactable exit hooks with no try/catch. The NPC has to be
+        // released before it runs, or a throw in a hook would leave this player in _npcChatters
+        // with nothing able to remove them, stopping the NPC until the town closes.
+        const removeSpy = jest
+          .spyOn(town as unknown as { _removePlayer: (player: Player) => void }, '_removePlayer')
+          .mockImplementation(() => {
+            throw new Error('an exit hook threw');
+          });
+
+        expect(() => getEventListener(alice.socket, 'disconnect')('unknown')).toThrowError(
+          'an exit hook threw',
+        );
+
+        expect(town.npcChatterIDs.size).toBe(0);
+        expect(town.npc?.state).toBe('patrolling');
+        expect(jest.getTimerCount()).toBe(1);
+        removeSpy.mockRestore();
+      });
       it('Ignores npcChatEnded from a player who was not chatting', () => {
         chatEnded(bob);
 

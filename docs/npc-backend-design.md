@@ -589,7 +589,7 @@ tracks **who is chatting**, because that is what decides whether the NPC moves.
 | --- | --- | --- |
 | `npcChatStarted(npcID)` | client → server | The player opened their chat window. Advisory: the server checks range itself |
 | `npcChatEnded(npcID)` | client → server | The player closed their chat window |
-| `npcChatClosed(npcID)` | server → **that one socket** | The server ended this player's chat. The client closes its window and does **not** echo `npcChatEnded` back |
+| `npcChatClosed(npcID)` | server → **that one socket** | The server ended this player's chat. The client closes its window and answers with `npcChatEnded`, which the server ignores when that player is not chatting |
 
 `npcChatClosed` is the only NPC event sent to a single socket rather than broadcast; `npcUpdated`
 stays a town-wide broadcast, because the NPC stopping is visible to everyone.
@@ -611,9 +611,16 @@ player and NPC locations — never from anything the client sends:
   and a player's `playerMovement` is in flight while they keep walking. Without the slack, a
   player standing on the line could see the prompt, open the chat, and be rejected.
 
-A rejected `npcChatStarted` — no NPC, wrong `npcID`, or out of range — is answered with
-`npcChatClosed` on that player's socket and changes nothing else: no pause, no state change, no
-broadcast.
+A rejected `npcChatStarted` — no NPC, wrong `npcID`, or out of range — ends any chat that player
+already had and is answered with `npcChatClosed` on their socket. Rejecting while still holding
+them in `_npcChatters` would stop the NPC with no way to release it. Otherwise a rejection changes
+nothing: no pause, no state change, no broadcast.
+
+The client answers `npcChatClosed` with `npcChatEnded` rather than staying silent, because a
+rejection of an earlier `npcChatStarted` can arrive after the player has closed and reopened the
+window. Closing silently there would leave the server holding them in `_npcChatters` with the NPC
+stopped for the whole town. `_endNpcChat` is a no-op for a player who is not chatting, so the
+redundant case costs nothing.
 
 ### The pause/resume rule
 

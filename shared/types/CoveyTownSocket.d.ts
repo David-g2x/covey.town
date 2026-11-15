@@ -541,8 +541,9 @@ export interface ServerToClientEvents {
   conversationAreaChatCleared: (interactableID: InteractableID) => void;
   /**
    * Sent to one player's own socket when the server ends their NPC chat: they walked out of
-   * range, or their `npcChatStarted` was rejected. The client closes its chat window and does
-   * not echo `npcChatEnded` back.
+   * range, or their `npcChatStarted` was rejected. The client closes its chat window and answers
+   * with `npcChatEnded`, which the server ignores when that player is not chatting. The answer
+   * matters when a late rejection arrives after the player has reopened the window.
    */
   npcChatClosed: (npcID: NpcID) => void;
 }

@@ -411,7 +411,7 @@ describe('TownController', () => {
           expect(testController.npcChatOpen).toBe(false);
           expect(emitted('npcChatEnded')).toEqual([npcData.id]);
         });
-        it('Closes on npcChatClosed from the server without echoing npcChatEnded back', () => {
+        it('Closes on npcChatClosed from the server, answering with exactly one npcChatEnded', () => {
           testController.openNpcChat();
           mockSocket.emit.mockClear();
           const chatListener = jest.fn();
@@ -421,7 +421,21 @@ describe('TownController', () => {
 
           expect(testController.npcChatOpen).toBe(false);
           expect(chatListener.mock.calls).toEqual([[false]]);
-          expect(emitted('npcChatEnded')).toEqual([]);
+          expect(emitted('npcChatEnded')).toEqual([npcData.id]);
+        });
+        it('Releases the NPC when a late npcChatClosed closes a reopened window', () => {
+          // The rejection of the first npcChatStarted arrives only after the player has closed
+          // and reopened the window. Closing silently would leave the server holding them as a
+          // chatter, with the NPC stopped for the whole town.
+          testController.openNpcChat();
+          testController.closeNpcChat();
+          testController.openNpcChat();
+          mockSocket.emit.mockClear();
+
+          getEventListener(mockSocket, 'npcChatClosed')(npcData.id);
+
+          expect(testController.npcChatOpen).toBe(false);
+          expect(emitted('npcChatEnded')).toEqual([npcData.id]);
         });
         it('Ignores npcChatClosed when no chat is open, emitting nothing', () => {
           const chatListener = jest.fn();

@@ -406,6 +406,9 @@ export default class Town {
   private _startNpcChat(player: Player, npcID: NpcID, socket: CoveyTownSocket): void {
     const npc = this._npc?.toModel(this._npcConfig);
     if (!npc || npc.id !== npcID || !this._isWithinNpcChatRange(player)) {
+      // A rejection also ends any chat this player already had: telling them the chat is closed
+      // while still holding them in _npcChatters would stop the NPC with no way to release it.
+      this._endNpcChat(player.id);
       socket.emit('npcChatClosed', npcID);
       return;
     }
@@ -495,9 +498,12 @@ export default class Town {
     // clean up our listener adapter, and then let the CoveyTownController know that the
     // player's session is disconnected
     socket.on('disconnect', () => {
-      this._removePlayer(newPlayer);
-      // Releases the NPC if this player was chatting. No npcChatClosed: the socket is gone.
+      // Releases the NPC first, if this player was chatting. _removePlayer calls the interactable
+      // exit hooks with no try/catch, so a throw in one of them must not leave this player in
+      // _npcChatters: nothing could remove them afterwards and the NPC would stay stopped for the
+      // whole town. No npcChatClosed either way: the socket is gone.
       this._endNpcChat(newPlayer.id);
+      this._removePlayer(newPlayer);
       this._connectedSockets.delete(socket);
       this._socketsByPlayerID.delete(newPlayer.id);
     });
