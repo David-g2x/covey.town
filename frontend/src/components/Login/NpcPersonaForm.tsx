@@ -1,0 +1,323 @@
+import {
+  Badge,
+  Box,
+  Checkbox,
+  Collapse,
+  Flex,
+  FormControl,
+  FormErrorMessage,
+  FormHelperText,
+  FormLabel,
+  Heading,
+  Input,
+  Select,
+  SimpleGrid,
+  Text,
+} from '@chakra-ui/react';
+import React from 'react';
+import {
+  appearanceLabels,
+  APPEARANCE_ORDER,
+  NPC_NAME_MAX_LENGTH,
+  personalityLabels,
+  PERSONALITY_ORDER,
+  personalityProfiles,
+} from '../Town/npc/npcDisplay';
+import { NpcAppearanceID, NpcConfig, NpcPersonality } from '../../types/CoveyTownSocket';
+
+// Palette from the Figma "Character Select" frame
+const colors = {
+  parchment: '#ebe1c0',
+  parchmentBorder: '#cdbf94',
+  panel: '#dfd2ae',
+  panelBorder: '#c9b98a',
+  card: '#fbf9f4',
+  previewModel: '#e6ebf6',
+  previewGrid: 'rgba(120, 140, 190, 0.14)',
+  previewInfo: '#f7f3e8',
+  accent: '#6b5bd6',
+  accentSoft: '#ece7fb',
+  ink: '#2d2a3e',
+  muted: '#6f6a80',
+  online: '#48bb78',
+};
+
+const MALE_MODELS = APPEARANCE_ORDER.slice(0, 3);
+const FEMALE_MODELS = APPEARANCE_ORDER.slice(3);
+
+export interface NpcPersonaFormProps {
+  /** Whether the "Add an AI Town Guide" toggle is on */
+  isEnabled: boolean;
+  onEnabledChange: (isEnabled: boolean) => void;
+  /** The guide being configured; `name` is shown as typed (it is trimmed on submit) */
+  config: NpcConfig;
+  onConfigChange: (config: NpcConfig) => void;
+  /** Disables every control, e.g. while the town is being created */
+  isDisabled?: boolean;
+}
+
+/**
+ * Town-creation inputs for the AI Town Guide: its name, character model and personality,
+ * plus the toggle that turns the guide's customization on or off.
+ */
+export default function NpcPersonaForm({
+  isEnabled,
+  onEnabledChange,
+  config,
+  onConfigChange,
+  isDisabled = false,
+}: NpcPersonaFormProps): JSX.Element {
+  const controlsDisabled = isDisabled || !isEnabled;
+  const displayName = config.name.trim() || 'Your guide';
+  const profile = personalityProfiles[config.personality];
+  const nameIsInvalid = isEnabled && config.name.trim().length === 0;
+
+  return (
+    <Box>
+      <FormControl isInvalid={nameIsInvalid} isDisabled={controlsDisabled} mb='3'>
+        <FormLabel htmlFor='npcName'>AI Town Guide Name</FormLabel>
+        <Input
+          id='npcName'
+          name='npcName'
+          placeholder='AI Town Guide Name'
+          maxLength={NPC_NAME_MAX_LENGTH}
+          value={config.name}
+          onChange={e => onConfigChange({ ...config, name: e.target.value })}
+        />
+        {nameIsInvalid ? (
+          <FormErrorMessage>Please enter a name for your guide.</FormErrorMessage>
+        ) : (
+          <FormHelperText>This name will appear in your town and guide chat.</FormHelperText>
+        )}
+      </FormControl>
+
+      <Box bg='gray.50' borderRadius='md' p='3'>
+        <Flex align='flex-start' justify='space-between' gap='3'>
+          <Box>
+            <FormLabel
+              htmlFor='npcEnabled'
+              m='0'
+              fontWeight='bold'
+              display='flex'
+              alignItems='center'>
+              Add an AI Town Guide
+              <Badge ml='2' colorScheme='purple' variant='subtle' fontSize='9px'>
+                New
+              </Badge>
+            </FormLabel>
+            <Text fontSize='xs' color='gray.500'>
+              Give visitors a friendly guide who can answer questions about your town.
+            </Text>
+          </Box>
+          <Checkbox
+            id='npcEnabled'
+            name='npcEnabled'
+            isChecked={isEnabled}
+            isDisabled={isDisabled}
+            onChange={e => onEnabledChange(e.target.checked)}
+          />
+        </Flex>
+
+        <Collapse in={isEnabled} animateOpacity>
+          <Box
+            data-testid='npcPersonaPanel'
+            mt='4'
+            bg={colors.parchment}
+            borderWidth='1px'
+            borderColor={colors.parchmentBorder}
+            borderRadius='md'
+            p='3'>
+            {/* Guide header */}
+            <Flex
+              align='center'
+              gap='3'
+              pb='3'
+              mb='3'
+              borderBottomWidth='1px'
+              borderColor={colors.parchmentBorder}>
+              <Flex
+                align='center'
+                justify='center'
+                boxSize='36px'
+                borderRadius='full'
+                bg='#8fb3e6'
+                borderWidth='2px'
+                borderColor='white'
+                overflow='hidden'
+                color='white'
+                fontWeight='bold'
+                fontSize='sm'
+                aria-hidden>
+                {displayName.charAt(0).toUpperCase()}
+              </Flex>
+              <Box>
+                <Text
+                  fontWeight='bold'
+                  fontSize='sm'
+                  color={colors.ink}
+                  data-testid='npcHeaderName'>
+                  {displayName}
+                </Text>
+                <Text fontSize='10px' color={colors.muted}>
+                  AI Town Guide
+                </Text>
+              </Box>
+            </Flex>
+
+            {/* Character select */}
+            <Box
+              bg={colors.panel}
+              borderWidth='1px'
+              borderColor={colors.panelBorder}
+              borderRadius='md'
+              p='2'>
+              <Flex align='center' gap='3' my='2'>
+                <Box flex='1' h='1px' bg={colors.panelBorder} />
+                <Heading
+                  as='h3'
+                  fontFamily='Georgia, "Times New Roman", serif'
+                  fontSize='sm'
+                  letterSpacing='wider'
+                  textTransform='uppercase'
+                  color={colors.ink}>
+                  Character Select
+                </Heading>
+                <Box flex='1' h='1px' bg={colors.panelBorder} />
+              </Flex>
+
+              {/* Preview */}
+              <SimpleGrid
+                columns={2}
+                bg={colors.card}
+                borderWidth='1px'
+                borderColor={colors.panelBorder}
+                borderRadius='sm'
+                overflow='hidden'
+                mb='2'>
+                <Flex
+                  direction='column'
+                  justify='space-between'
+                  minH='170px'
+                  p='2'
+                  bg={colors.previewModel}
+                  backgroundImage={`linear-gradient(${colors.previewGrid} 1px, transparent 1px), linear-gradient(90deg, ${colors.previewGrid} 1px, transparent 1px)`}
+                  backgroundSize='12px 12px'>
+                  <Text
+                    fontSize='9px'
+                    fontWeight='semibold'
+                    letterSpacing='wider'
+                    color={colors.muted}
+                    textTransform='uppercase'>
+                    Character Model
+                  </Text>
+                  <Flex justify='center' align='center' flex='1' py='2'>
+                    <Text
+                      fontSize='sm'
+                      fontWeight='semibold'
+                      color={colors.ink}
+                      textAlign='center'
+                      data-testid='npcPreviewModel'>
+                      {appearanceLabels[config.appearance]}
+                    </Text>
+                  </Flex>
+                  <Text fontSize='xs' fontWeight='bold' color={colors.ink} noOfLines={1}>
+                    {displayName}
+                  </Text>
+                </Flex>
+                <Box p='3' bg={colors.previewInfo}>
+                  <Flex align='center' gap='1.5' mb='2'>
+                    <Box boxSize='6px' borderRadius='full' bg={colors.online} />
+                    <Text fontSize='9px' letterSpacing='wider' color={colors.muted}>
+                      ACTIVE NPC
+                    </Text>
+                  </Flex>
+                  <Text fontSize='9px' letterSpacing='wider' color={colors.muted}>
+                    PERSONALITY
+                  </Text>
+                  <Text
+                    fontSize='lg'
+                    color={colors.ink}
+                    lineHeight='short'
+                    data-testid='npcPreviewPersonality'>
+                    {personalityLabels[config.personality]}
+                  </Text>
+                  <Text fontSize='xs' color={colors.accent} mb='2'>
+                    {profile.tagline}
+                  </Text>
+                  <Text fontSize='10px' color={colors.muted} mb='2'>
+                    {profile.describe(displayName)}
+                  </Text>
+                  <Flex wrap='wrap' gap='1'>
+                    {profile.traits.map(trait => (
+                      <Box
+                        key={trait}
+                        px='2'
+                        py='0.5'
+                        borderRadius='full'
+                        bg={colors.accentSoft}
+                        color={colors.accent}
+                        fontSize='9px'>
+                        {trait}
+                      </Box>
+                    ))}
+                  </Flex>
+                </Box>
+              </SimpleGrid>
+
+              <FormControl isDisabled={controlsDisabled}>
+                <FormLabel htmlFor='npcAppearance' fontSize='sm' color={colors.ink} mb='1'>
+                  Character Model
+                </FormLabel>
+                <Select
+                  id='npcAppearance'
+                  name='npcAppearance'
+                  bg={colors.card}
+                  borderColor={colors.panelBorder}
+                  value={config.appearance}
+                  onChange={e =>
+                    onConfigChange({ ...config, appearance: e.target.value as NpcAppearanceID })
+                  }>
+                  <optgroup label='Male Models'>
+                    {MALE_MODELS.map(appearance => (
+                      <option key={appearance} value={appearance}>
+                        {appearanceLabels[appearance]}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label='Female Models'>
+                    {FEMALE_MODELS.map(appearance => (
+                      <option key={appearance} value={appearance}>
+                        {appearanceLabels[appearance]}
+                      </option>
+                    ))}
+                  </optgroup>
+                </Select>
+              </FormControl>
+
+              <FormControl mt='3' isDisabled={controlsDisabled}>
+                <FormLabel htmlFor='npcPersonality' fontSize='sm' color={colors.ink} mb='1'>
+                  Personality Type
+                </FormLabel>
+                <Select
+                  id='npcPersonality'
+                  name='npcPersonality'
+                  bg={colors.card}
+                  borderColor={colors.panelBorder}
+                  value={config.personality}
+                  onChange={e =>
+                    onConfigChange({ ...config, personality: e.target.value as NpcPersonality })
+                  }>
+                  {PERSONALITY_ORDER.map(personality => (
+                    <option key={personality} value={personality}>
+                      {personalityLabels[personality]}
+                    </option>
+                  ))}
+                </Select>
+              </FormControl>
+            </Box>
+          </Box>
+        </Collapse>
+      </Box>
+    </Box>
+  );
+}
