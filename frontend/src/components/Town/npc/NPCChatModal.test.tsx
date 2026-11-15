@@ -155,7 +155,7 @@ describe('NPCChatModal', () => {
       renderModal();
       openChat();
       expect(await screen.findByRole('dialog', { name: 'Chat with Jane Doe' })).toBeInTheDocument();
-      expect(screen.getByText(/Online · Friendly helper/)).toBeInTheDocument();
+      expect(screen.getByText(/Online · Friendly Helper/)).toBeInTheDocument();
       expect(screen.getByText(greetingFor(npc, 'aa'))).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Find an Activity' })).toBeInTheDocument();
       expect(
