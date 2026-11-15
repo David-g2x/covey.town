@@ -511,9 +511,9 @@ describe('Town Selection', () => {
             await waitFor(() => expect(npcNameField.value).toBe(name));
           }
           if (appearance) {
-            const select = renderData.getByLabelText('Character Model') as HTMLSelectElement;
-            fireEvent.change(select, { target: { value: appearance } });
-            await waitFor(() => expect(select.value).toBe(appearance));
+            const card = renderData.getByTestId(`npcModel-${appearance}`) as HTMLInputElement;
+            fireEvent.click(card);
+            await waitFor(() => expect(card.checked).toBe(true));
           }
           if (personality) {
             const select = renderData.getByLabelText('Personality Type') as HTMLSelectElement;

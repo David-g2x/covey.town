@@ -13,12 +13,16 @@ import {
   Select,
   SimpleGrid,
   Text,
+  useRadio,
+  useRadioGroup,
+  UseRadioProps,
 } from '@chakra-ui/react';
 import React from 'react';
 import {
   appearanceLabels,
   APPEARANCE_ORDER,
   NPC_NAME_MAX_LENGTH,
+  NpcModelSprite,
   personalityLabels,
   PERSONALITY_ORDER,
   personalityProfiles,
@@ -56,6 +60,69 @@ export interface NpcPersonaFormProps {
   isDisabled?: boolean;
 }
 
+/** One selectable character-model card; a radio input under the hood */
+function ModelCard(props: UseRadioProps & { appearance: NpcAppearanceID }): JSX.Element {
+  const { appearance, ...radioProps } = props;
+  const { getInputProps, getCheckboxProps } = useRadio(radioProps);
+  return (
+    <Box as='label' cursor={radioProps.isDisabled ? 'not-allowed' : 'pointer'}>
+      <input {...getInputProps()} data-testid={`npcModel-${appearance}`} />
+      <Flex
+        {...getCheckboxProps()}
+        direction='column'
+        align='center'
+        bg={colors.card}
+        borderWidth='2px'
+        borderColor='transparent'
+        borderRadius='sm'
+        pt='3'
+        pb='1'
+        px='1'
+        h='100%'
+        transition='border-color 0.15s'
+        _hover={{ borderColor: colors.panelBorder }}
+        _checked={{ borderColor: colors.accent }}
+        _focus={{ boxShadow: 'outline' }}
+        _disabled={{ opacity: 0.6 }}>
+        <NpcModelSprite appearance={appearance} scale={2.5} />
+        <Text mt='2' fontSize='10px' color={colors.ink} textAlign='center' lineHeight='short'>
+          {appearanceLabels[appearance]}
+        </Text>
+      </Flex>
+    </Box>
+  );
+}
+
+function ModelRow({
+  label,
+  models,
+  getRadioProps,
+  isDisabled,
+}: {
+  label: string;
+  models: NpcAppearanceID[];
+  getRadioProps: ReturnType<typeof useRadioGroup>['getRadioProps'];
+  isDisabled: boolean;
+}): JSX.Element {
+  return (
+    <Box>
+      <Text fontSize='10px' color={colors.muted} mb='1'>
+        {label}
+      </Text>
+      <SimpleGrid columns={3} spacing='1.5'>
+        {models.map(appearance => (
+          <ModelCard
+            key={appearance}
+            appearance={appearance}
+            {...getRadioProps({ value: appearance })}
+            isDisabled={isDisabled}
+          />
+        ))}
+      </SimpleGrid>
+    </Box>
+  );
+}
+
 /**
  * Town-creation inputs for the AI Town Guide: its name, character model and personality,
  * plus the toggle that turns the guide's customization on or off.
@@ -71,6 +138,12 @@ export default function NpcPersonaForm({
   const displayName = config.name.trim() || 'Your guide';
   const profile = personalityProfiles[config.personality];
   const nameIsInvalid = isEnabled && config.name.trim().length === 0;
+
+  const { getRootProps, getRadioProps } = useRadioGroup({
+    name: 'npcAppearance',
+    value: config.appearance,
+    onChange: value => onConfigChange({ ...config, appearance: value as NpcAppearanceID }),
+  });
 
   return (
     <Box>
@@ -143,12 +216,8 @@ export default function NpcPersonaForm({
                 bg='#8fb3e6'
                 borderWidth='2px'
                 borderColor='white'
-                overflow='hidden'
-                color='white'
-                fontWeight='bold'
-                fontSize='sm'
-                aria-hidden>
-                {displayName.charAt(0).toUpperCase()}
+                overflow='hidden'>
+                <NpcModelSprite appearance={config.appearance} scale={1.3} />
               </Flex>
               <Box>
                 <Text
@@ -210,15 +279,8 @@ export default function NpcPersonaForm({
                     textTransform='uppercase'>
                     Character Model
                   </Text>
-                  <Flex justify='center' align='center' flex='1' py='2'>
-                    <Text
-                      fontSize='sm'
-                      fontWeight='semibold'
-                      color={colors.ink}
-                      textAlign='center'
-                      data-testid='npcPreviewModel'>
-                      {appearanceLabels[config.appearance]}
-                    </Text>
+                  <Flex justify='center' py='2'>
+                    <NpcModelSprite appearance={config.appearance} scale={4.5} />
                   </Flex>
                   <Text fontSize='xs' fontWeight='bold' color={colors.ink} noOfLines={1}>
                     {displayName}
@@ -264,35 +326,22 @@ export default function NpcPersonaForm({
                 </Box>
               </SimpleGrid>
 
-              <FormControl isDisabled={controlsDisabled}>
-                <FormLabel htmlFor='npcAppearance' fontSize='sm' color={colors.ink} mb='1'>
-                  Character Model
-                </FormLabel>
-                <Select
-                  id='npcAppearance'
-                  name='npcAppearance'
-                  bg={colors.card}
-                  borderColor={colors.panelBorder}
-                  value={config.appearance}
-                  onChange={e =>
-                    onConfigChange({ ...config, appearance: e.target.value as NpcAppearanceID })
-                  }>
-                  <optgroup label='Male Models'>
-                    {MALE_MODELS.map(appearance => (
-                      <option key={appearance} value={appearance}>
-                        {appearanceLabels[appearance]}
-                      </option>
-                    ))}
-                  </optgroup>
-                  <optgroup label='Female Models'>
-                    {FEMALE_MODELS.map(appearance => (
-                      <option key={appearance} value={appearance}>
-                        {appearanceLabels[appearance]}
-                      </option>
-                    ))}
-                  </optgroup>
-                </Select>
-              </FormControl>
+              {/* Model picker */}
+              <Box {...getRootProps()} role='radiogroup' aria-label='Character Model'>
+                <ModelRow
+                  label='Male Models'
+                  models={MALE_MODELS}
+                  getRadioProps={getRadioProps}
+                  isDisabled={controlsDisabled}
+                />
+                <Box h='3' />
+                <ModelRow
+                  label='Female Models'
+                  models={FEMALE_MODELS}
+                  getRadioProps={getRadioProps}
+                  isDisabled={controlsDisabled}
+                />
+              </Box>
 
               <FormControl mt='3' isDisabled={controlsDisabled}>
                 <FormLabel htmlFor='npcPersonality' fontSize='sm' color={colors.ink} mb='1'>
