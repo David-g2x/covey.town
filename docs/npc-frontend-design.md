@@ -127,7 +127,7 @@ share one source of truth. Hooks in `frontend/src/hooks/useNpc.ts` (`useNpc`, `u
 | `useNpcChatStream.ts` | The feed's state and the streaming logic |
 | `FindActivityView.tsx` | The "Find an Activity" picker: optional interests, at most 300 characters (`RecommendationRequest.interests`) |
 | `CatchUpView.tsx` | The "Catch Up on a Conversation" picker: a dropdown of active conversation areas, `"<topic> · <playerNames>"` |
-| `npcDisplay.tsx` | `personalityLabels` (ID to label) and `NpcAvatar` (a crop of the guide's sprite) |
+| `npcDisplay.tsx` | Labels and copy for the personality and character-model IDs, and `NpcModelSprite` (a model's front frame from `/assets/npc/npc-atlas.png`, which `frontend/scripts/gen_npc_models.py` builds) |
 | `NPCChatModal.test.tsx` | 17 tests, using a controllable fake `fetch` |
 
 `TownMap.tsx` mounts `<NPCChatModal rightOffsetPx={sidebarWidthPx + NPC_CHAT_PANEL_MARGIN_PX} />`.
@@ -136,7 +136,7 @@ share one source of truth. Hooks in `frontend/src/hooks/useNpc.ts` (`useNpc`, `u
 
 | Design element | Implementation |
 | --- | --- |
-| Avatar, "Jane Doe **AI**" | `NpcAvatar`, `npc.name` |
+| Avatar, "Jane Doe **AI**" | `NpcModelSprite` for `npc.appearance`, `npc.name` |
 | "● Online · Friendly helper" | `personalityLabels[npc.personality]` |
 | Info banner | "✧ &lt;name&gt; knows about this town and the people in it" |
 | Greeting | `greetingFor(npc, townName)`: "Hey! Welcome to &lt;town&gt;! I'm &lt;name&gt;, your town guide…" |
