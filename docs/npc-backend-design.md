@@ -209,10 +209,10 @@ POST /towns/{townID}/npcs/{npcID}/recommendation  body RecommendationRequest
 | --- | --- | --- |
 | `ok` | The guide recommends a live activity that has players in it, naming them | "Alex and Sam are playing Connect Four. This is a good choice if…" |
 | `ok` (no pick, no clear interest) | **Most-popular fallback:** recommend `activities[0]` | Same bubble, for the most popular activity |
-| `follow_up` | **Follow-up question** when the player's request is too vague to match | Guide bubble asking a question; the player can type a reply |
+| `follow_up` | **Follow-up question** when nothing live matches what the player asked for | Guide bubble asking a question; the player can type a reply |
 | `town_quiet` | **Town quiet:** no active areas | "There are no ongoing activities yet. Please check back when more players join the town." |
 | `no_longer_active` | The picked activity ended between listing and picking (the snapshot is out of date) | Bubble saying it has ended, and the list is refreshed |
-| `turn_limit` | **5-turn cap** per conversation with the guide | Final bubble; the player can start over |
+| `turn_limit` | **8-turn cap** per conversation with the guide (Task 4.3) | Final bubble; the player can start over |
 | `llm_unavailable` | **LLM timeout (> 5 s)** or error: fail gracefully | Apology bubble (the design has no copy for this yet) |
 
 ## Task 1.7: Conversation-area catch-up endpoints, types and socket events
@@ -658,6 +658,103 @@ Task 3.6.
   `interests` text is still untrusted and must go through `sanitizeUntrustedText` if it is
   ever put in a prompt.
 
+## Task 3.6: Fallback decision engine and the recommendation route (#44)
+
+User Story 2's fallback hierarchy: what the guide recommends when something matches, when
+nothing does, and when the town is empty. This task also adds the route the chat window calls.
+
+| File | Purpose |
+| --- | --- |
+| `townService/src/town/npc/RecommendationEngine.ts` | `decideRecommendation`: what to recommend, with no LLM call |
+| `townService/src/llm/RecommendationService.ts` | `recommendActivity`: snapshot, decision, and the LLM's wording |
+| `townService/src/town/npc/NpcController.ts` | the REST route |
+
+### The route
+
+```
+POST /towns/{townID}/npcs/{npcID}/recommendation   body RecommendationRequest
+                                                   -> RecommendationResponse
+```
+
+It requires the `X-Session-Token` of a player in that town. An unknown town, an invalid token
+or an NPC id the town does not have returns 400. `interests` longer than 300 characters returns
+422. The only NPC id today is `town-guide`.
+
+The route does not require the NPC to have been spawned in the town (#41), and it does not
+check that the player is within 3 tiles of it. The chat window can only be opened near the NPC,
+so the range rule is enforced by the client for now.
+
+### Decision order
+
+`decideRecommendation(snapshot, request)` checks these in order. The snapshot is built when the
+request arrives, so only activities that are live at that moment can be recommended.
+
+| # | Situation | `status` | `activity` |
+| --- | --- | --- | --- |
+| 1 | No live activities | `town_quiet` | none |
+| 2 | `interactableID` is set and that activity is live | `ok` | the picked activity |
+| 3 | `interactableID` is set and that activity has ended | `no_longer_active` | none |
+| 4 | A live activity matches `interests` (Task 3.5) | `ok` | the best match |
+| 5 | `interests` has keywords, nothing matches, `isFollowUp` is not set | `follow_up` | the most popular activity, as the alternative being suggested |
+| 6 | Nothing matches and `isFollowUp` is set | `ok` | the most popular activity |
+| 7 | No keywords in `interests`: none given, or only filler words ("anything fun?") | `ok` | the most popular activity |
+
+Rows 5, 6 and 1 are the three fallbacks of Story 2: a follow-up question that suggests an
+alternative, then the most popular activity, then "the town is quiet".
+
+**Most popular** is the activity with the most occupants. Among activities with the same
+number of occupants, a game in progress wins; after that, the snapshot's order (area name).
+
+### The follow-up question
+
+The server keeps no state between requests. When the client gets `follow_up`, it sends the
+player's reply as `interests` with `isFollowUp: true`:
+
+| The player's reply | Result |
+| --- | --- |
+| matches a live activity ("no, I'd rather chat") | `ok` with that activity (row 4) |
+| anything else ("yes", "no", "whatever") | `ok` with the most popular activity (row 6) |
+
+So the guide asks at most one follow-up question. A client that never sets `isFollowUp` can
+be asked the question again, which costs it nothing but its own time.
+
+### Wording the reply
+
+| `status` | Text |
+| --- | --- |
+| `town_quiet`, `no_longer_active` | fixed text written by the server; the LLM is not called |
+| `ok`, `follow_up` | written by the LLM in the town's NPC persona |
+| `llm_unavailable` | "I lost my train of thought! Ask me again in a moment." |
+
+For `ok` and `follow_up`:
+
+- The system prompt is `buildSystemPrompt(town.npcConfig, snapshot)` with **only the chosen
+  activity** in the snapshot, so the LLM cannot recommend a different one. A line of
+  instructions for this reply is added after it (recommend it, or ask whether it would do).
+- The player's `interests` are sent as the player's message, after `sanitizeUntrustedText`.
+  They are never put in the system prompt.
+- The reply is checked before it is returned. Story 2 requires a recommendation to give the
+  activity's name and where it is, so an `ok` reply that leaves out the area name or the zone
+  is replaced by a sentence the server writes ("There is a game of Connect Four at Connect
+  Four 1 in the Basement, with Alex and Sam."). A `follow_up` reply with no question mark is
+  replaced by the server's own question. An area name that contains its zone ("Foyer Table 1")
+  counts as giving both.
+
+### Timeout
+
+The whole reply must finish within 5 seconds. `streamClaudeReply`'s own timeout restarts on
+every chunk, which suits a stream shown as it arrives but would let a slow trickle run far past
+5 seconds here, so the service sets one deadline for the whole call. If the LLM fails, replies
+with nothing, or misses the deadline, the response is `llm_unavailable` with the fallback
+message.
+
+### Not in this task
+
+- `turn_limit` (the 8-turn cap) is Task 4.3.
+- `GET .../activities`, the list for an activity picker, is not added. Nothing in Story 2
+  needs it, and the chat window has no picker.
+- The chat window still sends "Find an Activity" through `/llm/stream`
+  (`TODO(Task 3.5)` in `NPCChatModal.tsx`). Switching it to this route is frontend work.
 ## Task 3.7: Proximity session lifecycle (#45)
 
 User Stories 2 and 3: the NPC stops to talk while a player is next to it, and goes back to its
