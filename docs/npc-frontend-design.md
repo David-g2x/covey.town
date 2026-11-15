@@ -218,3 +218,25 @@ from `GET .../conversationAreas` instead, so it follows `areasServedBy`.
 3. **Area chat history after a refresh.** The area chat panel loads history from
    `GET chatMessages`, which returns nothing for conversation areas today. It should switch to
    the per-area buffer (Task 2.8) once that is readable from a route.
+
+## Task 3.7: Proximity session lifecycle (#45)
+
+`TownController` now tells the server when the NPC chat opens and closes, so the NPC stops and
+resumes its patrol: `openNpcChat()` emits `npcChatStarted(npc.id)` when it actually opens, and
+`closeNpcChat()` emits `npcChatEnded(npc.id)` when it actually closes. A server-sent
+`npcChatClosed` closes the window through the same `closeNpcChat()`, so it answers with
+`npcChatEnded` like any other close: a rejection of an earlier `npcChatStarted` can arrive after
+the player has reopened the window, and closing silently there would leave the server holding them
+as a chatter with the NPC stopped. The server ignores `npcChatEnded` from a player who is not
+chatting. `setNearNpc(false)` now also closes an open chat, so walking away
+closes the window immediately rather than waiting for the server's answer; the server's own
+out-of-range check is idempotent with it. The range rule and the reason for the server's extra
+tolerance are in [npc-backend-design.md](npc-backend-design.md), under Task 3.7.
+
+`TownGameScene._tryOpenNpcChat` emits one `playerMovement` with the sprite's current
+`getBounds().centerX/centerY` just before opening the chat. `update()` only emits when the
+rotation or the moving flag changes, never on position alone, so a player who walks to the NPC
+in a straight line and presses **E** while still moving would otherwise leave the server holding
+the position from where that walk began — and the server's range check would reject them. It goes
+out on the same socket as `npcChatStarted`, so it arrives first. `update()`'s emit rule is
+unchanged.

@@ -16,9 +16,11 @@ import {
   InteractableCommandBase,
   InteractableID,
   NpcActivityState,
+  NpcID,
   NpcModel,
   NpcConfig,
   NpcConfigInput,
+  PlayerID,
   PlayerLocation,
   ServerToClientEvents,
   SocketData,
@@ -37,6 +39,31 @@ import NpcPatrol, { defaultNpcWaypoints, NPC_PATROL_SPEED, NPC_PATROL_PAUSE_MS }
 import NpcAreaConfig, { fallbackAreaConfig, loadAreaConfig } from './npc/NpcAreaConfig';
 import { resolveNpcConfig } from './NpcConfig';
 import ViewingArea from './ViewingArea';
+
+/** One map tile, in pixels. Matches TILE_SIZE_PX in the frontend's TownController. */
+const TILE_SIZE_PX = 32;
+
+/**
+ * How close a player must be to the NPC to chat with it, center to center in pixels.
+ *
+ * Both sides measure the same thing: the client compares `getCenter()` of the two sprites, and
+ * both sprites are created with Phaser's default (0.5, 0.5) origin, so each sprite's center is
+ * exactly the `x`/`y` the client sends in `playerMovement` and the server stores for the NPC.
+ * There is no sprite-center vs. top-left mismatch to correct for.
+ */
+export const NPC_CHAT_RADIUS_PX = 3 * TILE_SIZE_PX;
+
+/**
+ * Slack added to {@link NPC_CHAT_RADIUS_PX} on the server only.
+ *
+ * The client's own check can disagree with the server's by a few pixels at the boundary, because
+ * the client tweens the NPC sprite toward each broadcast position over 100ms and so compares
+ * against a position slightly behind the server's, and because a player's `playerMovement` is in
+ * flight while they keep walking. Without this slack a player standing right on the line could
+ * see the prompt, open the chat, and have the server reject it. Half a tile is well under the
+ * distance that reads as "next to the NPC" on screen.
+ */
+export const NPC_CHAT_RADIUS_TOLERANCE_PX = TILE_SIZE_PX / 2;
 
 /**
  * The Town class implements the logic for each town: managing the various events that
@@ -139,6 +166,15 @@ export default class Town {
 
   /** Stores the timer so we can prevent duplicates and stop it later. */
   private _npcPatrolTimer?: ReturnType<typeof setInterval>;
+
+  /** Players currently chatting with this town's NPC. The NPC stops while this is non-empty. */
+  private _npcChatters: Set<PlayerID> = new Set();
+
+  /**
+   * Whether the patrol timer was running when the first chatter paused it, so that releasing the
+   * NPC restarts the patrol only for a town that was actually patrolling.
+   */
+  private _npcPatrolWasRunningBeforeChat = false;
 
   /** Area-to-zone map for this town's tilemap; replaced by initializeFromMap */
   private _npcAreaConfig: NpcAreaConfig = fallbackAreaConfig([]);
@@ -332,6 +368,113 @@ export default class Town {
     this._broadcastEmitter.emit('npcUpdated', this._npc.toModel(this._npcConfig));
   }
 
+  /** Players currently chatting with this town's NPC, for tests and for later NPC work. */
+  public get npcChatterIDs(): ReadonlySet<PlayerID> {
+    return this._npcChatters;
+  }
+
+  /**
+   * Whether a player is close enough to the NPC to chat, judged from the server's own copy of
+   * both locations. Returns false when the town has no NPC.
+   *
+   * @param player the player to measure from
+   */
+  private _isWithinNpcChatRange(player: Player): boolean {
+    const npcLocation = this._npc?.toModel(this._npcConfig).location;
+    if (!npcLocation) {
+      return false;
+    }
+    const distance = Math.hypot(
+      player.location.x - npcLocation.x,
+      player.location.y - npcLocation.y,
+    );
+    return distance <= NPC_CHAT_RADIUS_PX + NPC_CHAT_RADIUS_TOLERANCE_PX;
+  }
+
+  /**
+   * Accepts a player's request to chat with the NPC, if there is an NPC with that ID and the
+   * player is close enough to it. The first accepted chatter stops the NPC: the patrol timer is
+   * paused and the NPC switches to 'facing-player', which is broadcast as `npcUpdated`.
+   *
+   * A rejected request is answered with `npcChatClosed` on that player's own socket, so a client
+   * that opened its window optimistically closes it again.
+   *
+   * @param player the player asking to chat
+   * @param npcID the NPC the player believes it is talking to
+   * @param socket that player's socket, used to reject
+   */
+  private _startNpcChat(player: Player, npcID: NpcID, socket: CoveyTownSocket): void {
+    const npc = this._npc?.toModel(this._npcConfig);
+    if (!npc || npc.id !== npcID || !this._isWithinNpcChatRange(player)) {
+      // A rejection also ends any chat this player already had: telling them the chat is closed
+      // while still holding them in _npcChatters would stop the NPC with no way to release it.
+      this._endNpcChat(player.id);
+      socket.emit('npcChatClosed', npcID);
+      return;
+    }
+    if (this._npcChatters.has(player.id)) {
+      return;
+    }
+    const isFirstChatter = this._npcChatters.size === 0;
+    this._npcChatters.add(player.id);
+    if (isFirstChatter) {
+      this._npcPatrolWasRunningBeforeChat = this._npcPatrolTimer !== undefined;
+      this.stopNpcPatrol();
+      // Task 3.4 (#42) turns the NPC toward the player: it should replace this location's
+      // rotation with the direction from the NPC to `player.location`. Standing still and
+      // switching state is all that belongs to this task.
+      this.updateNpcMovement({ ...npc.location, moving: false }, 'facing-player');
+    }
+  }
+
+  /**
+   * Ends a chatting player's NPC chat once they have moved out of range, and tells that player
+   * so their window closes. Called after their location has been updated.
+   *
+   * @param player the player who just moved
+   * @param socket that player's socket
+   */
+  private _endNpcChatIfOutOfRange(player: Player, socket: CoveyTownSocket): void {
+    if (!this._npcChatters.has(player.id) || this._isWithinNpcChatRange(player)) {
+      return;
+    }
+    const npcID = this._npc?.toModel(this._npcConfig).id;
+    this._endNpcChat(player.id);
+    if (npcID !== undefined) {
+      socket.emit('npcChatClosed', npcID);
+    }
+  }
+
+  /**
+   * Ends one player's NPC chat. When it was the last one, the NPC goes back to 'patrolling' and
+   * the patrol timer restarts, but only if it was running when the first chatter paused it.
+   *
+   * Safe to call for a player who is not chatting, which makes the walk-away, `npcChatEnded` and
+   * disconnect paths independent of each other.
+   *
+   * @param playerID the player whose chat is ending
+   * @returns true if that player had been chatting
+   */
+  private _endNpcChat(playerID: PlayerID): boolean {
+    if (!this._npcChatters.delete(playerID)) {
+      return false;
+    }
+    if (this._npcChatters.size > 0) {
+      return true;
+    }
+    const npc = this._npc?.toModel(this._npcConfig);
+    if (npc) {
+      this.updateNpcMovement({ ...npc.location, moving: false }, 'patrolling');
+    }
+    if (this._npcPatrolWasRunningBeforeChat) {
+      this._npcPatrolWasRunningBeforeChat = false;
+      // The route resumes where it stopped: stopNpcPatrol only clears the timer, and
+      // initializeNpcPatrol keeps an existing NpcPatrol with its progress.
+      this.startNpcPatrol();
+    }
+    return true;
+  }
+
   /**
    * Adds a player to this Covey Town, provisioning the necessary credentials for the
    * player, and returning them
@@ -355,6 +498,11 @@ export default class Town {
     // clean up our listener adapter, and then let the CoveyTownController know that the
     // player's session is disconnected
     socket.on('disconnect', () => {
+      // Releases the NPC first, if this player was chatting. _removePlayer calls the interactable
+      // exit hooks with no try/catch, so a throw in one of them must not leave this player in
+      // _npcChatters: nothing could remove them afterwards and the NPC would stay stopped for the
+      // whole town. No npcChatClosed either way: the socket is gone.
+      this._endNpcChat(newPlayer.id);
       this._removePlayer(newPlayer);
       this._connectedSockets.delete(socket);
       this._socketsByPlayerID.delete(newPlayer.id);
@@ -420,9 +568,22 @@ export default class Town {
     socket.on('playerMovement', (movementData: PlayerLocation) => {
       try {
         this._updatePlayerLocation(newPlayer, movementData);
+        this._endNpcChatIfOutOfRange(newPlayer, socket);
       } catch (err) {
         logError(err);
       }
+    });
+
+    // Set up listeners for the NPC chat window opening and closing. The server does not hold the
+    // conversation itself; it only tracks who is chatting, so the NPC stops while anyone is.
+    socket.on('npcChatStarted', (npcID: NpcID) => {
+      this._startNpcChat(newPlayer, npcID, socket);
+    });
+
+    // Ends this player's chat whatever ID the client names: a town has one NPC, and refusing a
+    // mismatched ID would leave the NPC stopped with no way for that player to release it.
+    socket.on('npcChatEnded', () => {
+      this._endNpcChat(newPlayer.id);
     });
 
     // Set up a listener to process updates to interactables.
@@ -736,6 +897,10 @@ export default class Town {
    * disconnects all players.
    */
   public disconnectAllPlayers(): void {
+    // Cleared before the sockets are disconnected: otherwise the last disconnecting chatter's
+    // _endNpcChat would start the patrol timer again on a town that is closing.
+    this._npcChatters.clear();
+    this._npcPatrolWasRunningBeforeChat = false;
     this.stopNpcPatrol();
     this._broadcastEmitter.emit('townClosing');
     this._connectedSockets.forEach(eachSocket => eachSocket.disconnect(true));

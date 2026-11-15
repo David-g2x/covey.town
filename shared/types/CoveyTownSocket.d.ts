@@ -548,6 +548,13 @@ export interface ServerToClientEvents {
    * area's chat history and the next session starts empty
    */
   conversationAreaChatCleared: (interactableID: InteractableID) => void;
+  /**
+   * Sent to one player's own socket when the server ends their NPC chat: they walked out of
+   * range, or their `npcChatStarted` was rejected. The client closes its chat window and answers
+   * with `npcChatEnded`, which the server ignores when that player is not chatting. The answer
+   * matters when a late rejection arrives after the player has reopened the window.
+   */
+  npcChatClosed: (npcID: NpcID) => void;
 }
 
 export interface ClientToServerEvents {
@@ -555,4 +562,11 @@ export interface ClientToServerEvents {
   playerMovement: (movementData: PlayerLocation) => void;
   interactableUpdate: (update: Interactable) => void;
   interactableCommand: (command: InteractableCommand & InteractableCommandBase) => void;
+  /**
+   * The player opened their NPC chat window. Advisory only: the server checks its own player
+   * and NPC locations and replies with `npcChatClosed` if the player is out of range.
+   */
+  npcChatStarted: (npcID: NpcID) => void;
+  /** The player closed their NPC chat window, releasing the NPC if nobody else is chatting */
+  npcChatEnded: (npcID: NpcID) => void;
 }

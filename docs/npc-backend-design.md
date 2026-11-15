@@ -755,3 +755,82 @@ message.
   needs it, and the chat window has no picker.
 - The chat window still sends "Find an Activity" through `/llm/stream`
   (`TODO(Task 3.5)` in `NPCChatModal.tsx`). Switching it to this route is frontend work.
+## Task 3.7: Proximity session lifecycle (#45)
+
+User Stories 2 and 3: the NPC stops to talk while a player is next to it, and goes back to its
+route when they walk away. The conversation itself still lives on the client; the server only
+tracks **who is chatting**, because that is what decides whether the NPC moves.
+
+### Events
+
+| Event | Direction | Meaning |
+| --- | --- | --- |
+| `npcChatStarted(npcID)` | client → server | The player opened their chat window. Advisory: the server checks range itself |
+| `npcChatEnded(npcID)` | client → server | The player closed their chat window |
+| `npcChatClosed(npcID)` | server → **that one socket** | The server ended this player's chat. The client closes its window and answers with `npcChatEnded`, which the server ignores when that player is not chatting |
+
+`npcChatClosed` is the only NPC event sent to a single socket rather than broadcast; `npcUpdated`
+stays a town-wide broadcast, because the NPC stopping is visible to everyone.
+
+### The range rule
+
+`Town` keeps `_npcChatters`, a `Set` of player IDs, and judges range from its **own** copy of the
+player and NPC locations — never from anything the client sends:
+
+- `NPC_CHAT_RADIUS_PX` is `3 * 32 = 96`, matching `NPC_CHAT_RADIUS_PX` in the frontend's
+  `TownController`.
+- Both sides measure the same two points. The client compares `getCenter()` of the player and NPC
+  sprites, and both sprites are created with Phaser's default `(0.5, 0.5)` origin, so each
+  sprite's center *is* the `x`/`y` the client sends in `playerMovement` and the server stores for
+  the NPC. There is **no** sprite-center vs. top-left offset to correct for.
+- `NPC_CHAT_RADIUS_TOLERANCE_PX` (half a tile) is added on the server only. The two checks can
+  still disagree by a few pixels at the boundary: the client tweens the NPC sprite toward each
+  broadcast position over 100ms, so it compares against a position slightly behind the server's,
+  and a player's `playerMovement` is in flight while they keep walking. Without the slack, a
+  player standing on the line could see the prompt, open the chat, and be rejected.
+
+A rejected `npcChatStarted` — no NPC, wrong `npcID`, or out of range — ends any chat that player
+already had and is answered with `npcChatClosed` on their socket. Rejecting while still holding
+them in `_npcChatters` would stop the NPC with no way to release it. Otherwise a rejection changes
+nothing: no pause, no state change, no broadcast.
+
+The client answers `npcChatClosed` with `npcChatEnded` rather than staying silent, because a
+rejection of an earlier `npcChatStarted` can arrive after the player has closed and reopened the
+window. Closing silently there would leave the server holding them in `_npcChatters` with the NPC
+stopped for the whole town. `_endNpcChat` is a no-op for a player who is not chatting, so the
+redundant case costs nothing.
+
+### The pause/resume rule
+
+| When | What the town does |
+| --- | --- |
+| first chatter accepted | remember whether the patrol timer was running, `stopNpcPatrol()`, then `updateNpcMovement({...location, moving: false}, 'facing-player')` so `npcUpdated` is broadcast |
+| another chatter joins | nothing: the NPC is already stopped |
+| one of several leaves | nothing: still stopped, no broadcast |
+| last chatter leaves | state back to `'patrolling'`, and `startNpcPatrol()` **only if** the timer was running before the pause |
+
+A chat ends on any of four paths, and they are independent — `_endNpcChat` is a no-op for a player
+who is not chatting, so two of them firing for the same walk-away is harmless:
+
+1. `playerMovement` puts the player out of range (also emits `npcChatClosed`);
+2. `npcChatEnded` from the client;
+3. the socket disconnects (no emit: the socket is gone);
+4. `disconnectAllPlayers` clears the whole set.
+
+**The route resumes where it stopped.** `stopNpcPatrol` only clears the timer, and
+`initializeNpcPatrol` keeps an existing `NpcPatrol` with its progress, so no position is lost.
+Time spent stopped is not credited to the route either: `startNpcPatrol` re-reads
+`performance.now()` into a fresh `lastUpdateMs`, so the first tick after resuming is worth one
+interval, not the whole conversation.
+
+`disconnectAllPlayers` clears `_npcChatters` **before** disconnecting the sockets. Otherwise the
+last chatter's `disconnect` handler would call `_endNpcChat`, see an empty set, and start the
+patrol timer again on a town that is closing.
+
+### Left for other tasks
+
+- Turning the sprite to face the player is Task 3.4 (#42). The hook is in `_startNpcChat`: it
+  should replace the rotation in the location passed to `updateNpcMovement` with the direction
+  from the NPC to `player.location`. This task only stops the NPC and sets the state.
+- `npcChatEnded` ends the sender's chat whatever `npcID` it names. A town has one NPC, and
+  refusing a mismatched ID would leave the NPC stopped with no way for that player to release it.
