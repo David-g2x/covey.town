@@ -10,3 +10,7 @@ Object.defineProperty(global, 'crypto', {
     getRandomValues: (arr: string[]) => crypto.randomBytes(arr.length),
   },
 });
+
+// jsdom does not implement window.scrollTo, which framer-motion calls while animating Chakra's
+// <Collapse> (e.g. the town-creation form's AI Town Guide panel)
+window.scrollTo = jest.fn();

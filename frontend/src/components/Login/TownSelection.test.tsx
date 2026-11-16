@@ -13,6 +13,8 @@ import { CancelablePromise, Town, TownsService } from '../../generated/client';
 import * as useLoginController from '../../hooks/useLoginController';
 import { mockTownController } from '../../TestUtils';
 import TownSelection from './TownSelection';
+import { defaultNpcConfig } from '../Town/npc/npcDisplay';
+import { NpcAppearanceID, NpcPersonality } from '../../types/CoveyTownSocket';
 
 const mockConnect = jest.fn(() => Promise.resolve());
 
@@ -482,6 +484,12 @@ describe('Town Selection', () => {
         townID?: string;
         roomPassword?: string;
         errorMessage?: string;
+        npc?: {
+          toggleOff?: boolean;
+          name?: string;
+          appearance?: NpcAppearanceID;
+          personality?: NpcPersonality;
+        };
       }) => {
         fireEvent.change(userNameField, { target: { value: params.userName } });
         await waitFor(() => {
@@ -492,6 +500,31 @@ describe('Town Selection', () => {
         if (params.togglePublicBox) {
           fireEvent.click(newTownIsPublicCheckbox);
           await waitFor(() => expect(newTownIsPublicCheckbox.checked).toBe(false));
+        }
+        if (params.npc) {
+          const { toggleOff, name, appearance, personality } = params.npc;
+          if (name !== undefined) {
+            const npcNameField = renderData.getByLabelText(
+              'AI Town Guide Name',
+            ) as HTMLInputElement;
+            fireEvent.change(npcNameField, { target: { value: name } });
+            await waitFor(() => expect(npcNameField.value).toBe(name));
+          }
+          if (appearance) {
+            const select = renderData.getByLabelText('Character Model') as HTMLSelectElement;
+            fireEvent.change(select, { target: { value: appearance } });
+            await waitFor(() => expect(select.value).toBe(appearance));
+          }
+          if (personality) {
+            const select = renderData.getByLabelText('Personality Type') as HTMLSelectElement;
+            fireEvent.change(select, { target: { value: personality } });
+            await waitFor(() => expect(select.value).toBe(personality));
+          }
+          if (toggleOff) {
+            const toggle = renderData.getByLabelText(/Customize AI Town Guide/) as HTMLInputElement;
+            fireEvent.click(toggle);
+            await waitFor(() => expect(toggle.checked).toBe(false));
+          }
         }
         mockTownsService.createTown.mockClear();
         if (params.townID && params.roomPassword) {
@@ -554,6 +587,7 @@ describe('Town Selection', () => {
               expect(mockTownsService.createTown).toBeCalledWith({
                 friendlyName: townName,
                 isPubliclyListed: true,
+                npcConfig: defaultNpcConfig,
               }),
             );
           });
@@ -573,6 +607,7 @@ describe('Town Selection', () => {
               expect(mockTownsService.createTown).toBeCalledWith({
                 friendlyName: townName,
                 isPubliclyListed: false,
+                npcConfig: defaultNpcConfig,
               }),
             );
           });
@@ -592,6 +627,7 @@ describe('Town Selection', () => {
               expect(mockTownsService.createTown).toBeCalledWith({
                 friendlyName: townName,
                 isPubliclyListed: false,
+                npcConfig: defaultNpcConfig,
               }),
             );
             await waitFor(() =>
@@ -646,6 +682,7 @@ describe('Town Selection', () => {
               expect(mockTownsService.createTown).toBeCalledWith({
                 friendlyName: townName,
                 isPubliclyListed: true,
+                npcConfig: defaultNpcConfig,
               }),
             );
             await waitFor(() =>
@@ -655,6 +692,65 @@ describe('Town Selection', () => {
                 description: `Error: ${errorMessage}`,
               }),
             );
+          });
+        });
+        describe('with AI Town Guide options', () => {
+          it('sends the chosen name, character model and personality as npcConfig', async () => {
+            const townName = nanoid();
+            await createTownWithOptions({
+              townName,
+              userName: nanoid(),
+              townID: nanoid(),
+              roomPassword: nanoid(),
+              npc: {
+                name: '  Guide Bot  ',
+                appearance: 'cozy-guide-male',
+                personality: 'calm-mentor',
+              },
+            });
+            await waitFor(() =>
+              expect(mockTownsService.createTown).toBeCalledWith({
+                friendlyName: townName,
+                isPubliclyListed: true,
+                npcConfig: {
+                  name: 'Guide Bot',
+                  appearance: 'cozy-guide-male',
+                  personality: 'calm-mentor',
+                },
+              }),
+            );
+          });
+          it('leaves npcConfig out when "Customize AI Town Guide" is unchecked', async () => {
+            const townName = nanoid();
+            await createTownWithOptions({
+              townName,
+              userName: nanoid(),
+              townID: nanoid(),
+              roomPassword: nanoid(),
+              npc: { name: 'Ignored', toggleOff: true },
+            });
+            await waitFor(() =>
+              expect(mockTownsService.createTown).toBeCalledWith({
+                friendlyName: townName,
+                isPubliclyListed: true,
+              }),
+            );
+          });
+          it('displays an error toast and does not create the town if the guide name is blank', async () => {
+            await createTownWithOptions({
+              townName: nanoid(),
+              userName: nanoid(),
+              errorMessage: 'FAIL',
+              npc: { name: '   ' },
+            });
+            await waitFor(() =>
+              expect(mockToast).toBeCalledWith({
+                title: 'Unable to create town',
+                description: 'Please enter a name for your AI Town Guide',
+                status: 'error',
+              }),
+            );
+            expect(mockTownsService.createTown).not.toBeCalled();
           });
         });
       });

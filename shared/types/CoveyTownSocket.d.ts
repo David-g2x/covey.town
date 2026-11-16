@@ -68,10 +68,10 @@ export type NpcAppearanceID =
 
 /**
  * Personality of the AI Town Guide, chosen from the design's "Personality Type" dropdown:
- * - 'friendly-helper': "Friendly helper" (default)
- * - 'curious-explorer': "Curious explorer"
- * - 'witty-sidekick': "Witty sidekick"
- * - 'calm-mentor': "Calm mentor"
+ * - 'friendly-helper': "Friendly Helper" (default)
+ * - 'curious-explorer': "Curious Explorer"
+ * - 'witty-sidekick': "Witty Sidekick"
+ * - 'calm-mentor': "Calm Mentor"
  *
  * Because this is a fixed list, the server maps each ID to its own prompt text, and the owner
  * cannot inject free text into the persona part of the LLM prompt.
@@ -82,7 +82,7 @@ export type NpcPersonality = 'friendly-helper' | 'curious-explorer' | 'witty-sid
  * Owner-provided configuration of a town's AI Town Guide, set on the town-creation form.
  * Length limits are enforced by tsoa request validation (422 on violation).
  *
- * Defaults (used when the "Add an AI Town Guide" toggle is off, or for any omitted field):
+ * Defaults (used when the "Customize AI Town Guide" toggle is off, or for any omitted field):
  * name "Jane Doe", appearance 'sky-explorer-female', personality 'friendly-helper'.
  */
 export interface NpcConfig {

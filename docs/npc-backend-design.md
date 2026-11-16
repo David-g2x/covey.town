@@ -57,10 +57,10 @@ User Story 1: the town owner sets up an "AI Town Guide" when creating a town.
 
 | Design element (town-creation form) | Backend field | Notes |
 | --- | --- | --- |
-| "Add an AI Town Guide" toggle (on by default) | presence of `npcConfig` | OFF means "use the default guide", not "no guide". The frontend can omit `npcConfig`, and the server creates the default guide |
+| "Customize AI Town Guide" toggle (on by default) | presence of `npcConfig` | OFF means "use the default guide", not "no guide". The frontend can omit `npcConfig`, and the server creates the default guide |
 | "AI Town Guide Name" text box | `NpcConfig.name` | 1–24 characters |
 | Character Model picker (6 models) | `NpcConfig.appearance: NpcAppearanceID` | Picker order: `sky-explorer-male`, `cozy-guide-male`, `tech-friend-male`, `sky-explorer-female`, `cozy-guide-female`, `tech-friend-female` |
-| "Personality Type" dropdown | `NpcConfig.personality: NpcPersonality` | `friendly-helper` "Friendly helper", `curious-explorer` "Curious explorer", `witty-sidekick` "Witty sidekick", `calm-mentor` "Calm mentor" |
+| "Personality Type" dropdown | `NpcConfig.personality: NpcPersonality` | `friendly-helper` "Friendly Helper", `curious-explorer` "Curious Explorer", `witty-sidekick` "Witty Sidekick", `calm-mentor` "Calm Mentor" |
 | Guide name and model seen by joining players | `TownJoinResponse.npc: NpcModel` (`name`, `appearance`) | |
 | Chat header "● Online · &lt;personality&gt;" | `NpcModel.personality` | The frontend maps the ID to its label |
 | NPC walking / stopping for a player | `NpcModel.state: NpcActivityState` | `'patrolling'` or `'facing-player'`, pushed with the `npcUpdated` event |
