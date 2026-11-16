@@ -380,13 +380,7 @@ closes the window immediately rather than waiting for the server's answer; the s
 out-of-range check is idempotent with it. The range rule and the reason for the server's extra
 tolerance are in [npc-backend-design.md](npc-backend-design.md), under Task 3.7.
 
-`TownGameScene._tryOpenNpcChat` emits one `playerMovement` with the sprite's current
-`getBounds().centerX/centerY` just before opening the chat. `update()` only emits when the
-rotation or the moving flag changes, never on position alone, so a player who walks to the NPC
-in a straight line and presses **E** while still moving would otherwise leave the server holding
-the position from where that walk began — and the server's range check would reject them. It goes
-out on the same socket as `npcChatStarted`, so it arrives first. `update()`'s emit rule is
-unchanged.
+The fresh-location opening path is extended by Task 3.4 below.
 
 ## Task 3.3: Configured world guide
 
@@ -395,3 +389,19 @@ The scene uses the server rotation for front/back/left/right walk keys; when mov
 false it stops the animation and sets that model's directional standing frame.
 Unknown models retain the default appearance fallback. Existing 2x scale, labels,
 proximity prompt, snapshot subscription, and scene cleanup are reused.
+
+## Task 3.4: One-time local turn
+
+Both E and the clickable prompt call _tryOpenNpcChat. A new eligible opening stops
+physics velocity and animation, sets the player's directional standing frame, and
+stores/emits a standing PlayerLocation using the sprite's current center before
+npcChatStarted on the same socket. Coordinates are never assigned to the sprite.
+The dominant axis wins, horizontal wins ties, and coincidence preserves rotation.
+Already-open, paused, typing, and out-of-range attempts do not repeat the turn.
+The next normal update honors held movement immediately; there is no movement lock
+or key reset. Existing input focus pause/resume remains responsible for typing.
+Moving near the NPC or while chatting sends position through the existing movement
+event at most every 100ms, in addition to immediate direction/state changes. This
+lets the server track facing without changing movement traffic elsewhere. Facing
+therefore follows received snapshots (up to 100ms plus network latency), rather than
+being continuous between snapshots. Walking out of range uses the existing closure.

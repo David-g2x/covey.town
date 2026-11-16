@@ -1920,6 +1920,102 @@ describe('Town', () => {
     }
 
     describe('starting a chat', () => {
+      it('hands off to the earliest remaining chatter rather than the latest arrival', async () => {
+        const carol = mockPlayer(town.townID);
+        carol.player = await town.addPlayer(carol.userName, carol.socket);
+        alice.moveTo(npcStart.x + 50, npcStart.y);
+        bob.moveTo(npcStart.x, npcStart.y - 50);
+        carol.moveTo(npcStart.x - 50, npcStart.y);
+        chatStarted(alice);
+        chatStarted(bob);
+        chatStarted(carol);
+        expect(town.npc?.location.rotation).toBe('right');
+        chatEnded(alice);
+        expect(town.npc?.location.rotation).toBe('back');
+        chatEnded(bob);
+        expect(town.npc?.location.rotation).toBe('left');
+      });
+
+      it.each(['left', 'right', 'front', 'back'] as PlayerLocation['rotation'][])(
+        'preserves the NPC direction %s at identical coordinates',
+        rotation => {
+          town.updateNpcMovement({ ...runtimeNpc.location, rotation }, 'patrolling');
+          alice.moveTo(npcStart.x, npcStart.y);
+          mockReset(townEmitter);
+          chatStarted(alice);
+          expect(town.npc?.location).toEqual({ ...runtimeNpc.location, rotation });
+          expect(broadcastStates()).toEqual(['facing-player']);
+        },
+      );
+
+      it.each(['walk away', 'disconnect'])(
+        'hands off facing when the target leaves by %s',
+        reason => {
+          alice.moveTo(npcStart.x + 50, npcStart.y);
+          bob.moveTo(npcStart.x, npcStart.y - 50);
+          chatStarted(alice);
+          chatStarted(bob);
+          expect(town.npc?.location.rotation).toBe('right');
+          expect(town.npcChatterIDs.has(bobPlayer.id)).toBe(true);
+          mockReset(townEmitter);
+          const bobLocation = { ...bobPlayer.location };
+          if (reason === 'walk away') alice.moveTo(farFromNpc.x, farFromNpc.y);
+          else getEventListener(alice.socket, 'disconnect')('transport close');
+          expect(town.npcChatterIDs.has(alicePlayer.id)).toBe(false);
+          expect(town.npc?.location).toEqual({
+            ...runtimeNpc.location,
+            rotation: 'back',
+            moving: false,
+          });
+          expect(bobPlayer.location).toEqual(bobLocation);
+          expect(town.npc?.state).toBe('facing-player');
+          expect(broadcastStates()).toEqual(['facing-player']);
+          expect(getLastEmittedEvent(townEmitter, 'npcUpdated')).toEqual(town.npc);
+        },
+      );
+      it.each([
+        [50, 0, 'right'],
+        [-50, 0, 'left'],
+        [0, 50, 'front'],
+        [0, -50, 'back'],
+        [30, 30, 'right'],
+        [-30, -30, 'left'],
+        [20, 40, 'front'],
+        [-40, 20, 'left'],
+        [20, -40, 'back'],
+        [0, 0, 'front'],
+      ])('faces the first chatter at offset %s,%s without moving', (dx, dy, rotation) => {
+        alice.moveTo(npcStart.x + Number(dx), npcStart.y + Number(dy));
+        const playerLocation = { ...alicePlayer.location };
+        chatStarted(alice);
+        expect(town.npc?.location).toEqual({ ...runtimeNpc.location, rotation, moving: false });
+        expect(alicePlayer.location).toEqual(playerLocation);
+        expect(getLastEmittedEvent(townEmitter, 'npcUpdated')).toEqual(town.npc);
+      });
+
+      it('tracks only the first chatter, suppresses unchanged facing, and hands off in join order', () => {
+        alice.moveTo(npcStart.x + 50, npcStart.y);
+        bob.moveTo(npcStart.x, npcStart.y - 50);
+        chatStarted(alice);
+        mockReset(townEmitter);
+        chatStarted(bob);
+        chatStarted(alice);
+        bob.moveTo(npcStart.x - 40, npcStart.y);
+        expect(town.npc?.location.rotation).toBe('right');
+        expect(broadcastStates()).toEqual([]);
+        bob.moveTo(npcStart.x, npcStart.y - 50);
+        alice.moveTo(npcStart.x + 40, npcStart.y);
+        expect(broadcastStates()).toEqual([]);
+        alice.moveTo(npcStart.x - 40, npcStart.y);
+        expect(town.npc?.location.rotation).toBe('left');
+        expect(broadcastStates()).toEqual(['facing-player']);
+        chatEnded(alice);
+        expect(town.npc?.location.rotation).toBe('back');
+        expect(town.npc?.state).toBe('facing-player');
+        chatEnded(bob);
+        expect(town.npc?.state).toBe('patrolling');
+      });
+
       it('Pauses the patrol and broadcasts facing-player when a nearby player starts', () => {
         town.startNpcPatrol();
         expect(jest.getTimerCount()).toBe(1);
