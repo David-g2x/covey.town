@@ -890,9 +890,6 @@ patrol timer again on a town that is closing.
 
 ### Left for other tasks
 
-- Turning the sprite to face the player is Task 3.4 (#42). The hook is in `_startNpcChat`: it
-  should replace the rotation in the location passed to `updateNpcMovement` with the direction
-  from the NPC to `player.location`. This task only stops the NPC and sets the state.
 - `npcChatEnded` ends the sender's chat whatever `npcID` it names. A town has one NPC, and
   refusing a mismatched ID would leave the NPC stopped with no way for that player to release it.
 
@@ -906,3 +903,15 @@ Spawn Point and remain stationary because the indoors route is map-specific.
 Joining and refreshing consume the current snapshot; neither initializes a guide nor
 resets patrol progress. Duplicate initialization still throws. Chat pauses and resumes
 an existing patrol, and town deletion clears its timer. Timers do not keep Node alive.
+
+## Task 3.4: Facing the active chatter
+
+The server faces the first accepted active chatter using current center coordinates.
+The dominant axis determines the direction; diagonal ties prefer horizontal, and
+identical coordinates preserve rotation. Turning changes neither character's x/y.
+The NPC stays moving:false and facing-player. Additional chatters do not take over.
+On movement, the server first removes out-of-range chatters, then updates facing.
+Closing, walking away, or disconnecting hands off to the earliest remaining joiner
+(Set insertion order). Only the last departure resumes the existing patrol progress.
+Unchanged facing/state produces no additional npcUpdated broadcast. No server event
+rotates a player; each client controls only its own opening turn.
