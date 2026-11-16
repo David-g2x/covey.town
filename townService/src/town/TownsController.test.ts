@@ -98,6 +98,10 @@ describe('TownsController integration tests', () => {
   });
 
   beforeEach(async () => {
+    // Stop patrol timers before replacing the previous test's town store.
+    createdTownEmitters.forEach((_emitter, townID) => {
+      TownsStore.getInstance().getTownByID(townID)?.disconnectAllPlayers();
+    });
     createdTownEmitters.clear();
     broadcastEmitter.mockImplementation((townID: string) => {
       const mockRoomEmitter = mockDeep<TownEmitter>();
@@ -115,6 +119,28 @@ describe('TownsController integration tests', () => {
     });
     it('Prohibits a blank friendlyName', async () => {
       await expect(createTownForTesting('')).rejects.toThrowError();
+    });
+    /** Checks that normal creation uses resolved settings and rejects a second guide. */
+    it.each([
+      undefined,
+      {
+        name: 'Alex',
+        appearance: 'tech-friend-male' as const,
+        personality: 'calm-mentor' as const,
+      },
+    ])('automatically creates one guide from resolved configuration %j', async npcConfig => {
+      const { townID } = await createTownForTesting(undefined, false, npcConfig);
+      const town = TownsStore.getInstance().getTownByID(townID);
+      assert(town);
+      try {
+        expect(town.npc).toMatchObject({ id: 'town-guide', ...town.npcConfig });
+        const snapshot = town.npc;
+        assert(snapshot);
+        expect(() => town.initializeNpc(snapshot)).toThrow('already been initialized');
+        expect(town.npc).toEqual(snapshot);
+      } finally {
+        town.disconnectAllPlayers();
+      }
     });
     describe('NPC area config', () => {
       it('Falls back to a single zone for a map that has no area config', async () => {
@@ -183,7 +209,7 @@ describe('TownsController integration tests', () => {
         const town = await createTownForTesting(undefined, false, npcConfig);
         expect(npcConfigOf(town.townID)).toEqual(npcConfig);
       });
-      it('Keeps each town’s guide separate from every other town’s', async () => {
+      it('Keeps each townâ€™s guide separate from every other townâ€™s', async () => {
         const first = await createTownForTesting(undefined, false, { name: 'First Guide' });
         const second = await createTownForTesting(undefined, false, {
           name: 'Second Guide',
@@ -451,7 +477,8 @@ describe('TownsController integration tests', () => {
         const town = TownsStore.getInstance().getTownByID(townData.townID);
         assert(town);
 
-        town.initializeNpc(npcData);
+        town.stopNpcPatrol();
+        town.updateNpcMovement(npcData.location, npcData.state);
 
         const location: NpcModel['location'] = {
           x: 300,
@@ -477,8 +504,8 @@ describe('TownsController integration tests', () => {
         });
       });
 
-      /** Checks that a player can join a town before its NPC is initialized. */
-      it('Allows joining a town without an initialized NPC', async () => {
+      /** Checks that joining players receive the guide initialized during town creation. */
+      it('Includes the automatically initialized default guide', async () => {
         const townData = await createTownForTesting();
         const player = mockPlayer(townData.townID);
 
@@ -486,7 +513,7 @@ describe('TownsController integration tests', () => {
 
         const initialData = getLastEmittedEvent(player.socket, 'initialize');
 
-        expect(initialData.npc).toBeUndefined();
+        expect(initialData.npc).toMatchObject({ id: 'town-guide', ...defaultNpcConfig });
         expect(initialData.currentPlayers[0].id).toEqual(initialData.userID);
         expect(player.socket.disconnect).not.toHaveBeenCalled();
       });
@@ -507,15 +534,17 @@ describe('TownsController integration tests', () => {
 
         const secondNpcData: NpcModel = {
           ...npcData,
-          id: 'second-town-guide',
+          id: 'town-guide',
           name: 'Second Guide',
           appearance: 'tech-friend-male',
           personality: 'witty-sidekick',
           location: { ...npcData.location, x: 400 },
         };
 
-        firstTown.initializeNpc(npcData);
-        secondTown.initializeNpc(secondNpcData);
+        firstTown.stopNpcPatrol();
+        firstTown.updateNpcMovement(npcData.location, npcData.state);
+        secondTown.stopNpcPatrol();
+        secondTown.updateNpcMovement(secondNpcData.location, secondNpcData.state);
 
         const firstPlayer = mockPlayer(firstTown.townID);
         const secondPlayer = mockPlayer(secondTown.townID);
@@ -538,7 +567,8 @@ describe('TownsController integration tests', () => {
           extraField: 'Unexpected extra value',
         };
 
-        town.initializeNpc(modelWithExtraData);
+        town.stopNpcPatrol();
+        town.updateNpcMovement(modelWithExtraData.location, modelWithExtraData.state);
 
         const player = mockPlayer(town.townID);
         await controller.joinTown(player.socket);
