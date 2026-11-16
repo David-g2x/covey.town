@@ -47,7 +47,7 @@ function Harness({
 
 const nameField = () => screen.getByLabelText('AI Town Guide Name') as HTMLInputElement;
 const personalitySelect = () => screen.getByLabelText('Personality Type') as HTMLSelectElement;
-const toggle = () => screen.getByLabelText(/Add an AI Town Guide/) as HTMLInputElement;
+const toggle = () => screen.getByLabelText(/Customize AI Town Guide/) as HTMLInputElement;
 const modelRadio = (id: string) => screen.getByTestId(`npcModel-${id}`) as HTMLInputElement;
 
 describe('NpcPersonaForm', () => {

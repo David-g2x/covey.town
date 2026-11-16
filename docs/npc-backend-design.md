@@ -57,7 +57,7 @@ User Story 1: the town owner sets up an "AI Town Guide" when creating a town.
 
 | Design element (town-creation form) | Backend field | Notes |
 | --- | --- | --- |
-| "Add an AI Town Guide" toggle (on by default) | presence of `npcConfig` | OFF means "use the default guide", not "no guide". The frontend can omit `npcConfig`, and the server creates the default guide |
+| "Customize AI Town Guide" toggle (on by default) | presence of `npcConfig` | OFF means "use the default guide", not "no guide". The frontend can omit `npcConfig`, and the server creates the default guide |
 | "AI Town Guide Name" text box | `NpcConfig.name` | 1–24 characters |
 | Character Model picker (6 models) | `NpcConfig.appearance: NpcAppearanceID` | Picker order: `sky-explorer-male`, `cozy-guide-male`, `tech-friend-male`, `sky-explorer-female`, `cozy-guide-female`, `tech-friend-female` |
 | "Personality Type" dropdown | `NpcConfig.personality: NpcPersonality` | `friendly-helper` "Friendly Helper", `curious-explorer` "Curious Explorer", `witty-sidekick` "Witty Sidekick", `calm-mentor` "Calm Mentor" |
@@ -209,10 +209,10 @@ POST /towns/{townID}/npcs/{npcID}/recommendation  body RecommendationRequest
 | --- | --- | --- |
 | `ok` | The guide recommends a live activity that has players in it, naming them | "Alex and Sam are playing Connect Four. This is a good choice if…" |
 | `ok` (no pick, no clear interest) | **Most-popular fallback:** recommend `activities[0]` | Same bubble, for the most popular activity |
-| `follow_up` | **Follow-up question** when the player's request is too vague to match | Guide bubble asking a question; the player can type a reply |
+| `follow_up` | **Follow-up question** when nothing live matches what the player asked for | Guide bubble asking a question; the player can type a reply |
 | `town_quiet` | **Town quiet:** no active areas | "There are no ongoing activities yet. Please check back when more players join the town." |
 | `no_longer_active` | The picked activity ended between listing and picking (the snapshot is out of date) | Bubble saying it has ended, and the list is refreshed |
-| `turn_limit` | **5-turn cap** per conversation with the guide | Final bubble; the player can start over |
+| `turn_limit` | **8-turn cap** per conversation with the guide (Task 4.3) | Final bubble; the player can start over |
 | `llm_unavailable` | **LLM timeout (> 5 s)** or error: fail gracefully | Apology bubble (the design has no copy for this yet) |
 
 ## Task 1.7: Conversation-area catch-up endpoints, types and socket events
@@ -576,3 +576,261 @@ replaced, so the window runs from `topicSetAt` to the *most recent* entry. That 
 what they already read before leaving. The alternative — keeping the first entry — would stop
 them from ever catching up on what they missed while away, which is the case Story 3 is about.
 The buffer does not track what a player has read.
+
+## Task 3.5: Activity snapshot, interest parsing and activity filtering (#43)
+
+User Story 2: the guide recommends live activities that fit what the player asked for. This
+task adds the two pieces that decide *which* activities fit. It adds no route and makes no LLM
+call: Task 3.6 (#44) decides what to recommend from these results, and adds the route.
+
+| File | Purpose |
+| --- | --- |
+| `townService/src/town/npc/ActivitySnapshot.ts` | `buildActivitySnapshot`: the town's live activities |
+| `townService/src/town/npc/InterestMatcher.ts` | `parseInterests` and `filterActivities` |
+
+### The snapshot
+
+`buildActivitySnapshot(town, now?)` returns a `TownActivitySnapshot`. It takes any object with
+`townID`, `players`, `interactables` and `npcAreaConfig`, so a `Town` can be passed as is.
+
+An area is included only if all of these hold:
+
+- it is active, by the "Inclusion rules" table under Task 1.5;
+- the guide serves it: it is in `areasServedBy('town-guide')`, which also drops the config's
+  `excludedAreas` ("Tic Tac Toe 2");
+- the config places it in a zone, which becomes `location.zone`.
+
+Activities are sorted by `occupantCount`, highest first, so `activities[0]` is the most popular.
+Ties are ordered by area name, so the order does not depend on the order of the tilemap.
+
+For a game, `playerNames` are the people playing and `occupantCount` also counts spectators.
+`hasOpenSeat` is true while the game has fewer than 2 players.
+
+The snapshot is built on demand and is not cached. It reads state the server already holds, so
+it is cheap, and a cached copy could list an activity that has already ended.
+
+### Keywords
+
+`parseInterests(text)` turns `RecommendationRequest.interests` into keywords:
+
+1. Only the first 300 characters are read.
+2. The text is lowercased and split on anything that is not a letter or a digit. Apostrophes
+   are removed first, so "I'm" becomes "im".
+3. Single characters are dropped.
+4. A trailing "s" is removed from words of 4 or more letters that do not end in "ss", so
+   "games" becomes "game".
+5. Filler words are dropped ("the", "want", "something", "fun", "activity", ...).
+6. Repeated keywords are dropped.
+
+"I'm in the mood for a quick strategy game" gives `['quick', 'strategy', 'game']`. A request
+made only of filler words ("I want to do something fun") gives no keywords.
+
+### Matching
+
+`filterActivities(activities, keywords)` returns `{ activity, matchedKeywords }` for every
+activity that matches at least one keyword. A keyword matches when it equals a whole word of:
+
+| Source | Example |
+| --- | --- |
+| the area name | "basement" matches "Basement TV" |
+| the topic, for a conversation | "music" matches the topic "Music and concerts" |
+| the game's name | "connect" matches a Connect Four game |
+| a word for the activity's kind | "watch" matches any video, "chat" any conversation, "play" any game |
+
+The words for each kind are a fixed list in `InterestMatcher.ts` (`kindWords`).
+
+Results are ordered by the number of keywords matched, then by `occupantCount`, then by area
+name. With no keywords, or when nothing matches, the result is empty: choosing a fallback is
+Task 3.6.
+
+### Decisions
+
+- **Matching is done in code, not by the LLM.** It is deterministic, costs nothing and can be
+  unit tested. The LLM is only needed to word the reply.
+- **Whole words only.** "cook" does not match "Cooking tips". This rules out false matches such
+  as "art" inside "party", and misses some near matches. Word forms that matter ("chatting",
+  "watching") are listed in `kindWords`.
+- **Player names are never matched.** "Alex" is not an interest.
+- **A video's URL is never matched.** It says nothing about what the video is, so a video can
+  only match by its area name or by a word for its kind.
+- **Keywords are safe to reuse.** They contain only letters and digits, so text typed by a
+  player cannot carry punctuation or markup into a later prompt through them. The raw
+  `interests` text is still untrusted and must go through `sanitizeUntrustedText` if it is
+  ever put in a prompt.
+
+## Task 3.6: Fallback decision engine and the recommendation route (#44)
+
+User Story 2's fallback hierarchy: what the guide recommends when something matches, when
+nothing does, and when the town is empty. This task also adds the route the chat window calls.
+
+| File | Purpose |
+| --- | --- |
+| `townService/src/town/npc/RecommendationEngine.ts` | `decideRecommendation`: what to recommend, with no LLM call |
+| `townService/src/llm/RecommendationService.ts` | `recommendActivity`: snapshot, decision, and the LLM's wording |
+| `townService/src/town/npc/NpcController.ts` | the REST route |
+
+### The route
+
+```
+POST /towns/{townID}/npcs/{npcID}/recommendation   body RecommendationRequest
+                                                   -> RecommendationResponse
+```
+
+It requires the `X-Session-Token` of a player in that town. An unknown town, an invalid token
+or an NPC id the town does not have returns 400. `interests` longer than 300 characters returns
+422. The only NPC id today is `town-guide`.
+
+The route does not require the NPC to have been spawned in the town (#41), and it does not
+check that the player is within 3 tiles of it. The chat window can only be opened near the NPC,
+so the range rule is enforced by the client for now.
+
+### Decision order
+
+`decideRecommendation(snapshot, request)` checks these in order. The snapshot is built when the
+request arrives, so only activities that are live at that moment can be recommended.
+
+| # | Situation | `status` | `activity` |
+| --- | --- | --- | --- |
+| 1 | No live activities | `town_quiet` | none |
+| 2 | `interactableID` is set and that activity is live | `ok` | the picked activity |
+| 3 | `interactableID` is set and that activity has ended | `no_longer_active` | none |
+| 4 | A live activity matches `interests` (Task 3.5) | `ok` | the best match |
+| 5 | `interests` has keywords, nothing matches, `isFollowUp` is not set | `follow_up` | the most popular activity, as the alternative being suggested |
+| 6 | Nothing matches and `isFollowUp` is set | `ok` | the most popular activity |
+| 7 | No keywords in `interests`: none given, or only filler words ("anything fun?") | `ok` | the most popular activity |
+
+Rows 5, 6 and 1 are the three fallbacks of Story 2: a follow-up question that suggests an
+alternative, then the most popular activity, then "the town is quiet".
+
+**Most popular** is the activity with the most occupants. Among activities with the same
+number of occupants, a game in progress wins; after that, the snapshot's order (area name).
+
+### The follow-up question
+
+The server keeps no state between requests. When the client gets `follow_up`, it sends the
+player's reply as `interests` with `isFollowUp: true`:
+
+| The player's reply | Result |
+| --- | --- |
+| matches a live activity ("no, I'd rather chat") | `ok` with that activity (row 4) |
+| anything else ("yes", "no", "whatever") | `ok` with the most popular activity (row 6) |
+
+So the guide asks at most one follow-up question. A client that never sets `isFollowUp` can
+be asked the question again, which costs it nothing but its own time.
+
+### Wording the reply
+
+| `status` | Text |
+| --- | --- |
+| `town_quiet`, `no_longer_active` | fixed text written by the server; the LLM is not called |
+| `ok`, `follow_up` | written by the LLM in the town's NPC persona |
+| `llm_unavailable` | "I lost my train of thought! Ask me again in a moment." |
+
+For `ok` and `follow_up`:
+
+- The system prompt is `buildSystemPrompt(town.npcConfig, snapshot)` with **only the chosen
+  activity** in the snapshot, so the LLM cannot recommend a different one. A line of
+  instructions for this reply is added after it (recommend it, or ask whether it would do).
+- The player's `interests` are sent as the player's message, after `sanitizeUntrustedText`.
+  They are never put in the system prompt.
+- The reply is checked before it is returned. Story 2 requires a recommendation to give the
+  activity's name and where it is, so an `ok` reply that leaves out the area name or the zone
+  is replaced by a sentence the server writes ("There is a game of Connect Four at Connect
+  Four 1 in the Basement, with Alex and Sam."). A `follow_up` reply with no question mark is
+  replaced by the server's own question. An area name that contains its zone ("Foyer Table 1")
+  counts as giving both.
+
+### Timeout
+
+The whole reply must finish within 5 seconds. `streamClaudeReply`'s own timeout restarts on
+every chunk, which suits a stream shown as it arrives but would let a slow trickle run far past
+5 seconds here, so the service sets one deadline for the whole call. If the LLM fails, replies
+with nothing, or misses the deadline, the response is `llm_unavailable` with the fallback
+message.
+
+### Not in this task
+
+- `turn_limit` (the 8-turn cap) is Task 4.3.
+- `GET .../activities`, the list for an activity picker, is not added. Nothing in Story 2
+  needs it, and the chat window has no picker.
+- The chat window still sends "Find an Activity" through `/llm/stream`
+  (`TODO(Task 3.5)` in `NPCChatModal.tsx`). Switching it to this route is frontend work.
+## Task 3.7: Proximity session lifecycle (#45)
+
+User Stories 2 and 3: the NPC stops to talk while a player is next to it, and goes back to its
+route when they walk away. The conversation itself still lives on the client; the server only
+tracks **who is chatting**, because that is what decides whether the NPC moves.
+
+### Events
+
+| Event | Direction | Meaning |
+| --- | --- | --- |
+| `npcChatStarted(npcID)` | client → server | The player opened their chat window. Advisory: the server checks range itself |
+| `npcChatEnded(npcID)` | client → server | The player closed their chat window |
+| `npcChatClosed(npcID)` | server → **that one socket** | The server ended this player's chat. The client closes its window and answers with `npcChatEnded`, which the server ignores when that player is not chatting |
+
+`npcChatClosed` is the only NPC event sent to a single socket rather than broadcast; `npcUpdated`
+stays a town-wide broadcast, because the NPC stopping is visible to everyone.
+
+### The range rule
+
+`Town` keeps `_npcChatters`, a `Set` of player IDs, and judges range from its **own** copy of the
+player and NPC locations — never from anything the client sends:
+
+- `NPC_CHAT_RADIUS_PX` is `3 * 32 = 96`, matching `NPC_CHAT_RADIUS_PX` in the frontend's
+  `TownController`.
+- Both sides measure the same two points. The client compares `getCenter()` of the player and NPC
+  sprites, and both sprites are created with Phaser's default `(0.5, 0.5)` origin, so each
+  sprite's center *is* the `x`/`y` the client sends in `playerMovement` and the server stores for
+  the NPC. There is **no** sprite-center vs. top-left offset to correct for.
+- `NPC_CHAT_RADIUS_TOLERANCE_PX` (half a tile) is added on the server only. The two checks can
+  still disagree by a few pixels at the boundary: the client tweens the NPC sprite toward each
+  broadcast position over 100ms, so it compares against a position slightly behind the server's,
+  and a player's `playerMovement` is in flight while they keep walking. Without the slack, a
+  player standing on the line could see the prompt, open the chat, and be rejected.
+
+A rejected `npcChatStarted` — no NPC, wrong `npcID`, or out of range — ends any chat that player
+already had and is answered with `npcChatClosed` on their socket. Rejecting while still holding
+them in `_npcChatters` would stop the NPC with no way to release it. Otherwise a rejection changes
+nothing: no pause, no state change, no broadcast.
+
+The client answers `npcChatClosed` with `npcChatEnded` rather than staying silent, because a
+rejection of an earlier `npcChatStarted` can arrive after the player has closed and reopened the
+window. Closing silently there would leave the server holding them in `_npcChatters` with the NPC
+stopped for the whole town. `_endNpcChat` is a no-op for a player who is not chatting, so the
+redundant case costs nothing.
+
+### The pause/resume rule
+
+| When | What the town does |
+| --- | --- |
+| first chatter accepted | remember whether the patrol timer was running, `stopNpcPatrol()`, then `updateNpcMovement({...location, moving: false}, 'facing-player')` so `npcUpdated` is broadcast |
+| another chatter joins | nothing: the NPC is already stopped |
+| one of several leaves | nothing: still stopped, no broadcast |
+| last chatter leaves | state back to `'patrolling'`, and `startNpcPatrol()` **only if** the timer was running before the pause |
+
+A chat ends on any of four paths, and they are independent — `_endNpcChat` is a no-op for a player
+who is not chatting, so two of them firing for the same walk-away is harmless:
+
+1. `playerMovement` puts the player out of range (also emits `npcChatClosed`);
+2. `npcChatEnded` from the client;
+3. the socket disconnects (no emit: the socket is gone);
+4. `disconnectAllPlayers` clears the whole set.
+
+**The route resumes where it stopped.** `stopNpcPatrol` only clears the timer, and
+`initializeNpcPatrol` keeps an existing `NpcPatrol` with its progress, so no position is lost.
+Time spent stopped is not credited to the route either: `startNpcPatrol` re-reads
+`performance.now()` into a fresh `lastUpdateMs`, so the first tick after resuming is worth one
+interval, not the whole conversation.
+
+`disconnectAllPlayers` clears `_npcChatters` **before** disconnecting the sockets. Otherwise the
+last chatter's `disconnect` handler would call `_endNpcChat`, see an empty set, and start the
+patrol timer again on a town that is closing.
+
+### Left for other tasks
+
+- Turning the sprite to face the player is Task 3.4 (#42). The hook is in `_startNpcChat`: it
+  should replace the rotation in the location passed to `updateNpcMovement` with the direction
+  from the NPC to `player.location`. This task only stops the NPC and sets the state.
+- `npcChatEnded` ends the sender's chat whatever `npcID` it names. A town has one NPC, and
+  refusing a mismatched ID would leave the NPC stopped with no way for that player to release it.

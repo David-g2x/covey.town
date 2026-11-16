@@ -50,7 +50,7 @@ const MALE_MODELS = APPEARANCE_ORDER.slice(0, 3);
 const FEMALE_MODELS = APPEARANCE_ORDER.slice(3);
 
 export interface NpcPersonaFormProps {
-  /** Whether the "Add an AI Town Guide" toggle is on */
+  /** Whether the "Customize AI Town Guide" toggle is on */
   isEnabled: boolean;
   onEnabledChange: (isEnabled: boolean) => void;
   /** The guide being configured; `name` is shown as typed (it is trimmed on submit) */
@@ -173,7 +173,7 @@ export default function NpcPersonaForm({
               fontWeight='bold'
               display='flex'
               alignItems='center'>
-              Add an AI Town Guide
+              Customize AI Town Guide
               <Badge ml='2' colorScheme='purple' variant='subtle' fontSize='9px'>
                 New
               </Badge>
