@@ -216,7 +216,8 @@ export default function NpcPersonaForm({
                 bg='#8fb3e6'
                 borderWidth='2px'
                 borderColor='white'
-                overflow='hidden'>
+                overflow='hidden'
+                data-testid='npcHeaderAvatar'>
                 <NpcModelSprite appearance={config.appearance} scale={1.3} />
               </Flex>
               <Box>
@@ -279,7 +280,7 @@ export default function NpcPersonaForm({
                     textTransform='uppercase'>
                     Character Model
                   </Text>
-                  <Flex justify='center' py='2'>
+                  <Flex justify='center' py='2' data-testid='npcPreviewSprite'>
                     <NpcModelSprite appearance={config.appearance} scale={4.5} />
                   </Flex>
                   <Text fontSize='xs' fontWeight='bold' color={colors.ink} noOfLines={1}>

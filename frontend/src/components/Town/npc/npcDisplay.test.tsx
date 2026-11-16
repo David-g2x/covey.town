@@ -3,7 +3,7 @@ import '@testing-library/jest-dom';
 import { render } from '@testing-library/react';
 import React from 'react';
 import npcAtlas from '../../../../public/assets/npc/npc-atlas.json';
-import { APPEARANCE_ORDER, NpcModelSprite } from './npcDisplay';
+import { APPEARANCE_ORDER, defaultNpcConfig, NpcModelSprite } from './npcDisplay';
 import { NpcAppearanceID } from '../../../types/CoveyTownSocket';
 
 const frames = npcAtlas.frames as Record<
@@ -46,6 +46,19 @@ describe('NpcModelSprite', () => {
     const { frame } = frames['cozy-guide-male-front'];
     const sprite = spriteFor('cozy-guide-male', 2);
     const style = getComputedStyle(sprite);
+    expect(style.backgroundImage).toContain('/assets/npc/npc-atlas.png');
+    expect(style.backgroundPosition).toBe(`-${frame.x * 2}px -${frame.y * 2}px`);
+    expect(style.width).toBe(`${frame.w * 2}px`);
+  });
+
+  it('shows the default model, without throwing, for an ID the atlas does not have', () => {
+    const unknown = 'not-a-real-model' as NpcAppearanceID;
+    const { frame } = frames[`${defaultNpcConfig.appearance}-front`];
+    let sprite: HTMLElement | undefined;
+    expect(() => {
+      sprite = spriteFor(unknown, 2);
+    }).not.toThrow();
+    const style = getComputedStyle(sprite as HTMLElement);
     expect(style.backgroundImage).toContain('/assets/npc/npc-atlas.png');
     expect(style.backgroundPosition).toBe(`-${frame.x * 2}px -${frame.y * 2}px`);
     expect(style.width).toBe(`${frame.w * 2}px`);

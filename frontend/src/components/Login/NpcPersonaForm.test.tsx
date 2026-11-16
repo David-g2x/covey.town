@@ -110,6 +110,21 @@ describe('NpcPersonaForm', () => {
     expect(modelRadio(defaultNpcConfig.appearance).checked).toBe(false);
   });
 
+  it('shows the selected model in the header avatar and the preview card', () => {
+    render(<Harness />);
+    const shownIn = (testId: string) =>
+      screen
+        .getByTestId(testId)
+        .querySelector('[data-appearance]')
+        ?.getAttribute('data-appearance');
+    expect(shownIn('npcHeaderAvatar')).toBe(defaultNpcConfig.appearance);
+    expect(shownIn('npcPreviewSprite')).toBe(defaultNpcConfig.appearance);
+
+    fireEvent.click(modelRadio('cozy-guide-male'));
+    expect(shownIn('npcHeaderAvatar')).toBe('cozy-guide-male');
+    expect(shownIn('npcPreviewSprite')).toBe('cozy-guide-male');
+  });
+
   it('updates the preview card when the personality changes', () => {
     const onConfig = jest.fn();
     render(<Harness onConfig={onConfig} />);
