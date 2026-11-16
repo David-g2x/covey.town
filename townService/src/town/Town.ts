@@ -324,6 +324,8 @@ export default class Town {
 
       this.advanceNpcPatrol(elapsedMs);
     }, 100);
+    // A patrol must not keep an otherwise idle server process alive.
+    this._npcPatrolTimer.unref();
   }
 
   /** Stops automatic updates without resetting the route. */

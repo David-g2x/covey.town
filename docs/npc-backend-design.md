@@ -895,3 +895,14 @@ patrol timer again on a town that is closing.
   from the NPC to `player.location`. This task only stops the NPC and sets the state.
 - `npcChatEnded` ends the sender's chat whatever `npcID` it names. A town has one NPC, and
   refusing a mismatched ID would leave the NPC stopped with no way for that player to release it.
+
+## Task 3.3: Normal town guide spawning
+
+After the map loads, TownsStore creates exactly one `town-guide`. Town combines its
+resolved owner configuration (including defaults) with the runtime snapshot. Demo towns
+use this same path; NPC_PATROL_DEMO is no longer needed. The indoors map starts at the
+existing first patrol checkpoint and starts the server timer. Other maps use their
+Spawn Point and remain stationary because the indoors route is map-specific.
+Joining and refreshing consume the current snapshot; neither initializes a guide nor
+resets patrol progress. Duplicate initialization still throws. Chat pauses and resumes
+an existing patrol, and town deletion clears its timer. Timers do not keep Node alive.

@@ -10,7 +10,6 @@ import errorHandler from './lib/errorHandler';
 import TownsStore from './lib/TownsStore';
 import { ClientToServerEvents, ServerToClientEvents } from './types/CoveyTownSocket';
 import { TownsController } from './town/TownsController';
-import { defaultNpcWaypoints } from './town/NpcPatrol';
 import { parseNpcAppearance } from './town/NpcConfig';
 import { logError } from './Utils';
 import createLLMRouter from './llm/LLMRouter';
@@ -75,22 +74,6 @@ server.listen(process.env.PORT || 8081, () => {
         undefined,
         appearance ? { appearance } : undefined,
       )
-      .then(town => {
-        if (process.env.NODE_ENV === 'development' && process.env.NPC_PATROL_DEMO === 'true') {
-          // Temporary development NPC for testing the server patrol.
-          // The town's resolved configuration supplies the guide's public settings.
-          town.initializeNpc({
-            id: 'town-guide',
-            location: {
-              ...defaultNpcWaypoints[0],
-              rotation: 'front',
-              moving: false,
-            },
-            state: 'patrolling',
-          });
-          town.startNpcPatrol();
-        }
-      })
       .catch(logError);
   }
 });
