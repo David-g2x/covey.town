@@ -2,7 +2,7 @@ import { NpcConfig, NpcConfigInput } from '../types/CoveyTownSocket';
 
 /**
  * The default AI Town Guide. Used when a town is created without an `npcConfig` (the
- * "Add an AI Town Guide" toggle is off), and for any individual field a request leaves out.
+ * "Customize AI Town Guide" toggle is off), and for any individual field a request leaves out.
  *
  * `shared/` is types-only, so this runtime object lives here and is the single source of
  * these values on the server.

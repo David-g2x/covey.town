@@ -521,7 +521,7 @@ describe('Town Selection', () => {
             await waitFor(() => expect(select.value).toBe(personality));
           }
           if (toggleOff) {
-            const toggle = renderData.getByLabelText(/Add an AI Town Guide/) as HTMLInputElement;
+            const toggle = renderData.getByLabelText(/Customize AI Town Guide/) as HTMLInputElement;
             fireEvent.click(toggle);
             await waitFor(() => expect(toggle.checked).toBe(false));
           }
@@ -720,7 +720,7 @@ describe('Town Selection', () => {
               }),
             );
           });
-          it('leaves npcConfig out when "Add an AI Town Guide" is unchecked', async () => {
+          it('leaves npcConfig out when "Customize AI Town Guide" is unchecked', async () => {
             const townName = nanoid();
             await createTownWithOptions({
               townName,

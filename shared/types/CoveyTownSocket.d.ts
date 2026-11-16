@@ -82,7 +82,7 @@ export type NpcPersonality = 'friendly-helper' | 'curious-explorer' | 'witty-sid
  * Owner-provided configuration of a town's AI Town Guide, set on the town-creation form.
  * Length limits are enforced by tsoa request validation (422 on violation).
  *
- * Defaults (used when the "Add an AI Town Guide" toggle is off, or for any omitted field):
+ * Defaults (used when the "Customize AI Town Guide" toggle is off, or for any omitted field):
  * name "Jane Doe", appearance 'sky-explorer-female', personality 'friendly-helper'.
  */
 export interface NpcConfig {
