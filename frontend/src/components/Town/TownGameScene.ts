@@ -9,6 +9,7 @@ import ConversationArea from './interactables/ConversationArea';
 import GameArea from './interactables/GameArea';
 import Transporter from './interactables/Transporter';
 import ViewingArea from './interactables/ViewingArea';
+import { APPEARANCE_ORDER, defaultNpcConfig } from './npc/npcDisplay';
 
 // Still not sure what the right type is here... "Interactable" doesn't do it
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -31,6 +32,12 @@ const NPC_LABEL_OFFSET_Y = 40;
 /** Distance above the NPC's center of the chat prompt, which sits just above the name label */
 const NPC_PROMPT_OFFSET_Y = 66;
 export const NPC_PROMPT_TEXT = 'Press [E] to Chat';
+
+/** Texture key of the AI Town Guide's atlas (/assets/npc/npc-atlas.*) */
+const NPC_ATLAS = 'npc-atlas';
+/** The NPC atlas has 16x32 frames; drawn at 2x, the guide is the size of the 32x64 players */
+const NPC_SPRITE_SCALE = 2;
+const WALK_DIRECTIONS = ['front', 'back', 'left', 'right'] as const;
 
 // Original inspiration and code from:
 // https://medium.com/@michaelwesthadley/modular-game-worlds-in-phaser-3-tilemaps-1-958fc7e6bbd6
@@ -148,6 +155,21 @@ export default class TownGameScene extends Phaser.Scene {
       this._resourcePathPrefix + '/assets/atlas/atlas.png',
       this._resourcePathPrefix + '/assets/atlas/atlas.json',
     );
+    this.load.atlas(
+      NPC_ATLAS,
+      this._resourcePathPrefix + '/assets/npc/npc-atlas.png',
+      this._resourcePathPrefix + '/assets/npc/npc-atlas.json',
+    );
+  }
+
+  /**
+   * Prefix of the NPC's frames and walk animations in the NPC atlas: its appearance ID, or the
+   * default model's if the atlas has no frames for it.
+   */
+  private _npcSpritePrefix(npc: NpcModel): string {
+    return this.textures.get(NPC_ATLAS).has(`${npc.appearance}-front`)
+      ? npc.appearance
+      : defaultNpcConfig.appearance;
   }
 
   /** Displays the latest NPC position received from the server. */
@@ -158,11 +180,12 @@ export default class TownGameScene extends Phaser.Scene {
     }
 
     const { location } = npc;
+    const prefix = this._npcSpritePrefix(npc);
 
-    // Temporary Misa fallback. NPC appearance IDs do not have verified assets yet.
     if (!this._npcSprite) {
       this._npcSprite = this.add
-        .sprite(location.x, location.y, 'atlas', `misa-${location.rotation}`)
+        .sprite(location.x, location.y, NPC_ATLAS, `${prefix}-${location.rotation}`)
+        .setScale(NPC_SPRITE_SCALE)
         .setDepth(6);
 
       this._npcLabel = this.add
@@ -197,10 +220,10 @@ export default class TownGameScene extends Phaser.Scene {
     label.setText(npc.name);
 
     if (location.moving) {
-      sprite.anims.play(`misa-${location.rotation}-walk`, true);
+      sprite.anims.play(`${prefix}-${location.rotation}-walk`, true);
     } else {
       sprite.anims.stop();
-      sprite.setTexture('atlas', `misa-${location.rotation}`);
+      sprite.setTexture(NPC_ATLAS, `${prefix}-${location.rotation}`);
     }
 
     // Replace the previous smoothing animation with the newest server position.
@@ -660,6 +683,22 @@ export default class TownGameScene extends Phaser.Scene {
       frameRate: 10,
       repeat: -1,
     });
+    // The AI Town Guide's walks, one set per character model (e.g. 'cozy-guide-male-left-walk')
+    APPEARANCE_ORDER.forEach(appearance =>
+      WALK_DIRECTIONS.forEach(direction =>
+        anims.create({
+          key: `${appearance}-${direction}-walk`,
+          frames: anims.generateFrameNames(NPC_ATLAS, {
+            prefix: `${appearance}-${direction}-walk.`,
+            start: 0,
+            end: 3,
+            zeroPad: 3,
+          }),
+          frameRate: 10,
+          repeat: -1,
+        }),
+      ),
+    );
 
     const camera = this.cameras.main;
     camera.startFollow(this.coveyTownController.ourPlayer.gameObjects.sprite);

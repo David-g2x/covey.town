@@ -1,6 +1,6 @@
-import { Box } from '@chakra-ui/react';
+import { Box, Flex } from '@chakra-ui/react';
 import React from 'react';
-import atlas from '../../../../public/assets/atlas/atlas.json';
+import npcAtlas from '../../../../public/assets/npc/npc-atlas.json';
 import { NpcAppearanceID, NpcConfig, NpcPersonality } from '../../../types/CoveyTownSocket';
 
 /**
@@ -87,25 +87,55 @@ export const appearanceLabels: Record<NpcAppearanceID, string> = {
   'tech-friend-female': 'Tech Friend · Female',
 };
 
-// The "misa-front" frame of /assets/atlas/atlas.png, which the scene also draws the NPC with
-// until the appearance IDs have their own sprites. Read from the atlas the scene loads, so the
-// avatar stays in step if the atlas is repacked.
-const atlasSize = atlas.meta.size;
-const misaFrontFrame = atlas.frames['misa-front'].frame;
+// /assets/npc/npc-atlas.png is the guide's sprite atlas, built by frontend/scripts/gen_npc_models.py.
+// It holds Misa's 20 frames recolored for each character model, named `<appearance>-<misa frame>`
+// (e.g. `cozy-guide-male-front-walk.000`). The scene walks the NPC with it, and the frames here
+// are read from the same JSON, so the form and the game always show the same art.
+const npcAtlasSize = npcAtlas.meta.size;
+const npcFrames = npcAtlas.frames as Record<
+  string,
+  { frame: { x: number; y: number; w: number; h: number } }
+>;
 
-/** The NPC's sprite, cut out of the town's texture atlas */
-export function NpcAvatar({ scale = 1 }: { scale?: number }): JSX.Element {
+/** The front-facing frame of a character model; Sky Explorer · Female for an unknown ID */
+function frontFrame(appearance: NpcAppearanceID) {
+  return (npcFrames[`${appearance}-front`] ?? npcFrames[`${defaultNpcConfig.appearance}-front`])
+    .frame;
+}
+
+// Every model's sprite is drawn in a box this size, so swapping models does not shift the layout
+const spriteBox = APPEARANCE_ORDER.map(frontFrame).reduce(
+  (box, f) => ({ w: Math.max(box.w, f.w), h: Math.max(box.h, f.h) }),
+  { w: 0, h: 0 },
+);
+
+/** A character model's front-facing sprite, at `scale` times its pixel size (about 14x21) */
+export function NpcModelSprite({
+  appearance,
+  scale = 1,
+}: {
+  appearance: NpcAppearanceID;
+  scale?: number;
+}): JSX.Element {
+  const frame = frontFrame(appearance);
   return (
-    <Box
+    <Flex
       aria-hidden
+      data-appearance={appearance}
       flexShrink={0}
-      width={`${misaFrontFrame.w * scale}px`}
-      height={`${misaFrontFrame.h * scale}px`}
-      backgroundImage="url('/assets/atlas/atlas.png')"
-      backgroundRepeat='no-repeat'
-      backgroundSize={`${atlasSize.w * scale}px ${atlasSize.h * scale}px`}
-      backgroundPosition={`-${misaFrontFrame.x * scale}px -${misaFrontFrame.y * scale}px`}
-      style={{ imageRendering: 'pixelated' }}
-    />
+      align='flex-end'
+      justify='center'
+      width={`${spriteBox.w * scale}px`}
+      height={`${spriteBox.h * scale}px`}>
+      <Box
+        width={`${frame.w * scale}px`}
+        height={`${frame.h * scale}px`}
+        backgroundImage="url('/assets/npc/npc-atlas.png')"
+        backgroundRepeat='no-repeat'
+        backgroundSize={`${npcAtlasSize.w * scale}px ${npcAtlasSize.h * scale}px`}
+        backgroundPosition={`-${frame.x * scale}px -${frame.y * scale}px`}
+        style={{ imageRendering: 'pixelated' }}
+      />
+    </Flex>
   );
 }

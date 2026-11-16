@@ -48,31 +48,28 @@ function Harness({
 const nameField = () => screen.getByLabelText('AI Town Guide Name') as HTMLInputElement;
 const personalitySelect = () => screen.getByLabelText('Personality Type') as HTMLSelectElement;
 const toggle = () => screen.getByLabelText(/Customize AI Town Guide/) as HTMLInputElement;
-const modelSelect = () => screen.getByLabelText('Character Model') as HTMLSelectElement;
+const modelRadio = (id: string) => screen.getByTestId(`npcModel-${id}`) as HTMLInputElement;
 
 describe('NpcPersonaForm', () => {
   it('starts with the default guide selected', () => {
     render(<Harness />);
     expect(nameField().value).toBe(defaultNpcConfig.name);
     expect(personalitySelect().value).toBe(defaultNpcConfig.personality);
-    expect(modelSelect().value).toBe(defaultNpcConfig.appearance);
+    expect(modelRadio(defaultNpcConfig.appearance).checked).toBe(true);
     expect(toggle().checked).toBe(true);
     expect(
       screen.getByText('This name will appear in your town and guide chat.'),
     ).toBeInTheDocument();
   });
 
-  it('offers all six character models, labelled and grouped as in the design', () => {
+  it('offers all six character models, labelled as in the design', () => {
     render(<Harness />);
-    const groups = Array.from(modelSelect().querySelectorAll('optgroup')).map(group => [
-      group.label,
-      Array.from(group.querySelectorAll('option')).map(o => [o.value, o.text]),
-    ]);
-    const optionsFor = (ids: typeof APPEARANCE_ORDER) => ids.map(id => [id, appearanceLabels[id]]);
-    expect(groups).toEqual([
-      ['Male Models', optionsFor(APPEARANCE_ORDER.slice(0, 3))],
-      ['Female Models', optionsFor(APPEARANCE_ORDER.slice(3))],
-    ]);
+    expect(screen.getByText('Male Models')).toBeInTheDocument();
+    expect(screen.getByText('Female Models')).toBeInTheDocument();
+    APPEARANCE_ORDER.forEach(id => {
+      expect(screen.getByText(appearanceLabels[id])).toBeInTheDocument();
+      expect(modelRadio(id)).toHaveAttribute('type', 'radio');
+    });
   });
 
   it('offers all four personalities', () => {
@@ -101,18 +98,31 @@ describe('NpcPersonaForm', () => {
     expect(nameField()).toHaveAttribute('aria-invalid', 'true');
   });
 
-  it('reports a new character model and shows it in the preview card', () => {
+  it('selects exactly one character model at a time', () => {
     const onConfig = jest.fn();
     render(<Harness onConfig={onConfig} />);
-    fireEvent.change(modelSelect(), { target: { value: 'tech-friend-male' } });
+    fireEvent.click(modelRadio('tech-friend-male'));
     expect(onConfig).toHaveBeenLastCalledWith({
       ...defaultNpcConfig,
       appearance: 'tech-friend-male',
     });
-    expect(modelSelect().value).toBe('tech-friend-male');
-    expect(screen.getByTestId('npcPreviewModel')).toHaveTextContent(
-      appearanceLabels['tech-friend-male'],
-    );
+    expect(modelRadio('tech-friend-male').checked).toBe(true);
+    expect(modelRadio(defaultNpcConfig.appearance).checked).toBe(false);
+  });
+
+  it('shows the selected model in the header avatar and the preview card', () => {
+    render(<Harness />);
+    const shownIn = (testId: string) =>
+      screen
+        .getByTestId(testId)
+        .querySelector('[data-appearance]')
+        ?.getAttribute('data-appearance');
+    expect(shownIn('npcHeaderAvatar')).toBe(defaultNpcConfig.appearance);
+    expect(shownIn('npcPreviewSprite')).toBe(defaultNpcConfig.appearance);
+
+    fireEvent.click(modelRadio('cozy-guide-male'));
+    expect(shownIn('npcHeaderAvatar')).toBe('cozy-guide-male');
+    expect(shownIn('npcPreviewSprite')).toBe('cozy-guide-male');
   });
 
   it('updates the preview card when the personality changes', () => {
@@ -139,7 +149,7 @@ describe('NpcPersonaForm', () => {
     expect(onEnabled).toHaveBeenLastCalledWith(false);
     expect(nameField()).toBeDisabled();
     expect(personalitySelect()).toBeDisabled();
-    expect(modelSelect()).toBeDisabled();
+    expect(modelRadio('cozy-guide-female')).toBeDisabled();
   });
 
   it('disables every control, including the toggle, while the town is being created', () => {

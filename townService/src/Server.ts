@@ -11,6 +11,7 @@ import TownsStore from './lib/TownsStore';
 import { ClientToServerEvents, ServerToClientEvents } from './types/CoveyTownSocket';
 import { TownsController } from './town/TownsController';
 import { defaultNpcWaypoints } from './town/NpcPatrol';
+import { parseNpcAppearance } from './town/NpcConfig';
 import { logError } from './Utils';
 import createLLMRouter from './llm/LLMRouter';
 
@@ -55,8 +56,25 @@ server.listen(process.env.PORT || 8081, () => {
   // eslint-disable-next-line no-console
   console.log(`Listening on ${address.port}`);
   if (process.env.DEMO_TOWN_ID) {
+    // Development only: NPC_DEMO_APPEARANCE picks the demo guide's character model, for checking
+    // each model's sprites. Unset, the demo town gets the default guide.
+    const rawAppearance =
+      process.env.NODE_ENV === 'development' ? process.env.NPC_DEMO_APPEARANCE : undefined;
+    const appearance = parseNpcAppearance(rawAppearance);
+    if (rawAppearance && !appearance) {
+      // eslint-disable-next-line no-console
+      console.warn(
+        `Ignoring NPC_DEMO_APPEARANCE="${rawAppearance}": not a character model ID. ` +
+          'The demo town gets the default guide.',
+      );
+    }
     TownsStore.getInstance()
-      .createTown(process.env.DEMO_TOWN_ID, false)
+      .createTown(
+        process.env.DEMO_TOWN_ID,
+        false,
+        undefined,
+        appearance ? { appearance } : undefined,
+      )
       .then(town => {
         if (process.env.NODE_ENV === 'development' && process.env.NPC_PATROL_DEMO === 'true') {
           // Temporary development NPC for testing the server patrol.
