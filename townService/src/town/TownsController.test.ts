@@ -209,7 +209,7 @@ describe('TownsController integration tests', () => {
         const town = await createTownForTesting(undefined, false, npcConfig);
         expect(npcConfigOf(town.townID)).toEqual(npcConfig);
       });
-      it('Keeps each townâ€™s guide separate from every other townâ€™s', async () => {
+      it('Keeps each town guide separate from every other town', async () => {
         const first = await createTownForTesting(undefined, false, { name: 'First Guide' });
         const second = await createTownForTesting(undefined, false, {
           name: 'Second Guide',
