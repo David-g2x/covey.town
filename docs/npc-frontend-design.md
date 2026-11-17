@@ -387,3 +387,11 @@ in a straight line and presses **E** while still moving would otherwise leave th
 the position from where that walk began — and the server's range check would reject them. It goes
 out on the same socket as `npcChatStarted`, so it arrives first. `update()`'s emit rule is
 unchanged.
+
+## Task 3.3: Configured world guide
+
+The scene and creation preview use the same six appearance IDs and npc-atlas assets.
+The scene uses the server rotation for front/back/left/right walk keys; when moving is
+false it stops the animation and sets that model's directional standing frame.
+Unknown models retain the default appearance fallback. Existing 2x scale, labels,
+proximity prompt, snapshot subscription, and scene cleanup are reused.

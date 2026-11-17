@@ -1,7 +1,10 @@
 import { ITiledMap } from '@jonbell/tiled-map-type-guard';
 import * as fs from 'fs/promises';
+import { basename } from 'path';
 import { customAlphabet } from 'nanoid';
 import Town from '../town/Town';
+import { defaultNpcWaypoints } from '../town/NpcPatrol';
+import { TOWN_GUIDE_NPC_ID } from '../town/npc/NpcAreaConfig';
 import { NpcConfigInput, TownEmitterFactory } from '../types/CoveyTownSocket';
 
 function passwordMatches(provided: string, expected: string): boolean {
@@ -75,7 +78,7 @@ export default class TownsStore {
   }
 
   /**
-   * Creates a new town, registering it in the Town Store, and returning that new town
+   * Creates a town, loads its map, initializes its configured guide, and registers it in the store.
    * @param friendlyName
    * @param isPubliclyListed
    * @param mapFile
@@ -104,6 +107,23 @@ export default class TownsStore {
     const data = JSON.parse(await fs.readFile(mapFile, 'utf-8'));
     const map = ITiledMap.parse(data);
     newTown.initializeFromMap(map, mapFile);
+    // Only indoors has a patrol route; other maps keep the guide at their player spawn.
+    const indoors = basename(mapFile) === 'indoors.json';
+    const spawn = map.layers
+      .flatMap(layer => ('objects' in layer ? layer.objects : []))
+      .find(object => object.name === 'Spawn Point');
+    const location = indoors ? defaultNpcWaypoints[0] : spawn;
+    if (!location) {
+      throw new Error('Unable to find NPC spawn point in map');
+    }
+    newTown.initializeNpc({
+      id: TOWN_GUIDE_NPC_ID,
+      location: { x: location.x, y: location.y, rotation: 'front', moving: false },
+      state: 'patrolling',
+    });
+    if (indoors) {
+      newTown.startNpcPatrol();
+    }
     this._towns.push(newTown);
     return newTown;
   }
