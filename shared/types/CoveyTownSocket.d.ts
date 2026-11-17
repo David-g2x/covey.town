@@ -68,10 +68,10 @@ export type NpcAppearanceID =
 
 /**
  * Personality of the AI Town Guide, chosen from the design's "Personality Type" dropdown:
- * - 'friendly-helper': "Friendly helper" (default)
- * - 'curious-explorer': "Curious explorer"
- * - 'witty-sidekick': "Witty sidekick"
- * - 'calm-mentor': "Calm mentor"
+ * - 'friendly-helper': "Friendly Helper" (default)
+ * - 'curious-explorer': "Curious Explorer"
+ * - 'witty-sidekick': "Witty Sidekick"
+ * - 'calm-mentor': "Calm Mentor"
  *
  * Because this is a fixed list, the server maps each ID to its own prompt text, and the owner
  * cannot inject free text into the persona part of the LLM prompt.
@@ -82,7 +82,7 @@ export type NpcPersonality = 'friendly-helper' | 'curious-explorer' | 'witty-sid
  * Owner-provided configuration of a town's AI Town Guide, set on the town-creation form.
  * Length limits are enforced by tsoa request validation (422 on violation).
  *
- * Defaults (used when the "Add an AI Town Guide" toggle is off, or for any omitted field):
+ * Defaults (used when the "Customize AI Town Guide" toggle is off, or for any omitted field):
  * name "Jane Doe", appearance 'sky-explorer-female', personality 'friendly-helper'.
  */
 export interface NpcConfig {
@@ -185,13 +185,15 @@ export interface TownActivitySnapshot {
 }
 
 /**
- * Body of a recommendation request to the AI Town Guide. If neither field is set, the guide
- * recommends the best overall activity.
+ * Body of a recommendation request to the AI Town Guide. If neither interactableID nor
+ * interests is set, the guide recommends the most popular activity.
  *
- * Planned routes (implemented in Task 3.3, not yet added):
- * - GET  /towns/{townID}/npcs/{npcID}/activities -> ActivitySummary[]
+ * Route (Task 3.6), which requires X-Session-Token:
  * - POST /towns/{townID}/npcs/{npcID}/recommendation, body RecommendationRequest
  *   -> RecommendationResponse
+ *
+ * Planned route (not yet added):
+ * - GET  /towns/{townID}/npcs/{npcID}/activities -> ActivitySummary[]
  */
 export interface RecommendationRequest {
   /** The activity the player picked from the "Find an Activity" list */
@@ -201,15 +203,22 @@ export interface RecommendationRequest {
    * @maxLength 300
    */
   interests?: string;
+  /**
+   * True when `interests` is the player's reply to a 'follow_up' response. The guide asks only
+   * one follow-up question: if this reply matches nothing either, it recommends the most
+   * popular activity.
+   */
+  isFollowUp?: boolean;
 }
 
 /**
  * Outcome of a recommendation request:
  * - 'ok': a recommendation was made
- * - 'follow_up': the guide needs more information and asks a follow-up question
+ * - 'follow_up': nothing matches the player's interests, so the guide asks whether an
+ *   alternative would do; send the player's reply with isFollowUp set
  * - 'town_quiet': there are no active areas
  * - 'no_longer_active': the picked activity ended before the guide answered
- * - 'turn_limit': the player reached the 5-turn cap for this conversation
+ * - 'turn_limit': the player reached the 8-turn cap for this conversation
  * - 'llm_unavailable': the LLM failed or took longer than 5 s
  */
 export type RecommendationStatus =
@@ -225,7 +234,7 @@ export interface RecommendationResponse {
   status: RecommendationStatus;
   /** Text of one chat bubble */
   text: string;
-  /** The recommended activity, when there is one */
+  /** The recommended activity for 'ok', or the alternative being suggested for 'follow_up' */
   activity?: ActivitySummary;
 }
 
@@ -539,6 +548,13 @@ export interface ServerToClientEvents {
    * area's chat history and the next session starts empty
    */
   conversationAreaChatCleared: (interactableID: InteractableID) => void;
+  /**
+   * Sent to one player's own socket when the server ends their NPC chat: they walked out of
+   * range, or their `npcChatStarted` was rejected. The client closes its chat window and answers
+   * with `npcChatEnded`, which the server ignores when that player is not chatting. The answer
+   * matters when a late rejection arrives after the player has reopened the window.
+   */
+  npcChatClosed: (npcID: NpcID) => void;
 }
 
 export interface ClientToServerEvents {
@@ -546,4 +562,11 @@ export interface ClientToServerEvents {
   playerMovement: (movementData: PlayerLocation) => void;
   interactableUpdate: (update: Interactable) => void;
   interactableCommand: (command: InteractableCommand & InteractableCommandBase) => void;
+  /**
+   * The player opened their NPC chat window. Advisory only: the server checks its own player
+   * and NPC locations and replies with `npcChatClosed` if the player is out of range.
+   */
+  npcChatStarted: (npcID: NpcID) => void;
+  /** The player closed their NPC chat window, releasing the NPC if nobody else is chatting */
+  npcChatEnded: (npcID: NpcID) => void;
 }

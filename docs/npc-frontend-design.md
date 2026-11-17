@@ -127,7 +127,7 @@ share one source of truth. Hooks in `frontend/src/hooks/useNpc.ts` (`useNpc`, `u
 | `useNpcChatStream.ts` | The feed's state and the streaming logic |
 | `FindActivityView.tsx` | The "Find an Activity" picker: optional interests, at most 300 characters (`RecommendationRequest.interests`) |
 | `CatchUpView.tsx` | The "Catch Up on a Conversation" picker: a dropdown of active conversation areas, `"<topic> · <playerNames>"` |
-| `npcDisplay.tsx` | `personalityLabels` (ID to label) and `NpcAvatar` (a crop of the guide's sprite) |
+| `npcDisplay.tsx` | Labels and copy for the personality and character-model IDs, and `NpcModelSprite` (a model's front frame from `/assets/npc/npc-atlas.png`, which `frontend/scripts/gen_npc_models.py` builds) |
 | `NPCChatModal.test.tsx` | 17 tests, using a controllable fake `fetch` |
 
 `TownMap.tsx` mounts `<NPCChatModal rightOffsetPx={sidebarWidthPx + NPC_CHAT_PANEL_MARGIN_PX} />`.
@@ -136,8 +136,8 @@ share one source of truth. Hooks in `frontend/src/hooks/useNpc.ts` (`useNpc`, `u
 
 | Design element | Implementation |
 | --- | --- |
-| Avatar, "Jane Doe **AI**" | `NpcAvatar`, `npc.name` |
-| "● Online · Friendly helper" | `personalityLabels[npc.personality]` |
+| Avatar, "Jane Doe **AI**" | `NpcModelSprite` for `npc.appearance`, `npc.name` |
+| "● Online · Friendly Helper" | `personalityLabels[npc.personality]` |
 | Info banner | "✧ &lt;name&gt; knows about this town and the people in it" |
 | Greeting | `greetingFor(npc, townName)`: "Hey! Welcome to &lt;town&gt;! I'm &lt;name&gt;, your town guide…" |
 | "Find an Activity" / "Catch Up on a Conversation" buttons | Quick actions under the greeting. Each one swaps the input for its picker |
@@ -218,3 +218,172 @@ from `GET .../conversationAreas` instead, so it follows `areasServedBy`.
 3. **Area chat history after a refresh.** The area chat panel loads history from
    `GET chatMessages`, which returns nothing for conversation areas today. It should switch to
    the per-area buffer (Task 2.8) once that is readable from a route.
+
+## Task 3.1: Town creation NPC form inputs (#39)
+
+User Story 1: the town owner sets up the AI Town Guide while creating the town. This task adds
+the guide's inputs to the "Create a New Town" card, following the Figma prototype. The server
+side already existed: `POST /towns` accepts an optional `npcConfig`, and fills in any missing
+field with the default guide (see [npc-backend-design.md](npc-backend-design.md)).
+
+### What the owner sees
+
+Under the town name and "Publicly Listed" checkbox:
+
+- **AI Town Guide Name**, prefilled with "Jane Doe" and limited to 24 characters, the server's
+  limit. It shows "This name will appear in your town and guide chat." or, when blank, "Please
+  enter a name for your guide."
+- **Customize AI Town Guide**, a checkbox with a "New" badge, on by default as in the design.
+  Unchecking it collapses the panel below and disables the guide inputs.
+- **The Character Select panel**:
+  - a header with the guide's avatar and name;
+  - a preview card with the chosen model and personality: the personality's label, tagline,
+    description (which uses the guide's name) and trait tags, all updating as the owner chooses;
+  - the character model picker (a dropdown in this task; Task 3.2 replaced it with sprite cards);
+  - the **Personality Type** dropdown.
+- **Create** at the bottom right.
+
+### Files
+
+| File | Change |
+| --- | --- |
+| `frontend/src/components/Login/NpcPersonaForm.tsx` | **New.** The guide's inputs and the Character Select panel. Controlled: the parent owns the state |
+| `frontend/src/components/Login/TownSelection.tsx` | Holds the form's state, checks the name, and sends `npcConfig` with `createTown`. Restyles the Create card to match the design |
+| `frontend/src/components/Town/npc/npcDisplay.tsx` | Adds `defaultNpcConfig`, `NPC_NAME_MAX_LENGTH`, the model and personality labels, `PERSONALITY_ORDER`, `APPEARANCE_ORDER` and `personalityProfiles` (the preview card's tagline, description and traits) |
+| `shared/types/CoveyTownSocket.d.ts`, `npc-backend-design.md` | The personality labels are capitalized ("Friendly Helper") |
+| `frontend/src/setupTests.ts` | Stubs `window.scrollTo`, which jsdom lacks; Chakra's `<Collapse>` calls it while animating |
+
+### Sending the guide's settings (`TownSelection.tsx`)
+
+- **Checkbox on:** `createTown` gets `npcConfig: { name, appearance, personality }`, with the name
+  trimmed.
+- **Checkbox off:** no `npcConfig` is sent, so the server sets up its default guide (Jane Doe,
+  Sky Explorer · Female, Friendly Helper).
+- **A blank name** (after trimming) stops Create with the error toast "Please enter a name for
+  your AI Town Guide". The town name and username checks run first, as before.
+- **Enum types.** The generated API client types the model and personality IDs as string enums,
+  while the form uses the shared string unions. `toNpcConfigRequest` converts between them. The
+  values are the same strings, so this only changes the TypeScript type.
+- The form's defaults in `npcDisplay.tsx` mirror `defaultNpcConfig` in
+  `townService/src/town/NpcConfig.ts`. Keep the two in step.
+
+### Tests
+
+- `NpcPersonaForm.test.tsx`: the defaults, every model and personality option, the name limit,
+  the blank-name error, the preview card following the personality, and the disabled states
+  (checkbox off, and everything while the town is being created).
+- `TownSelection.test.tsx`: the chosen settings are sent, nothing is sent with the checkbox off,
+  and a blank name is rejected. Because the checkbox starts on, the existing `createTown`
+  assertions now include the default `npcConfig`.
+
+## Task 3.2: NPC sprite selector and palette swapping (#40)
+
+Each of the six character models gets its own sprites, recolored from Misa, the sprite the
+players use. The owner picks a model from sprite cards on the creation form, and the guide walks
+around the town as that model. Before this task, the guide was always drawn as Misa.
+
+### The sprite atlas (palette swapping)
+
+`frontend/scripts/gen_npc_models.py` builds `frontend/public/assets/npc/npc-atlas.png` and
+`npc-atlas.json`, a Phaser "JSON hash" atlas:
+
+- **Source:** Misa's 20 frames at 16×32 in `frontend/public/assets/atlas/tuxemon-misa/`: four
+  directions, each with a standing frame and four walk frames.
+- **Layout:** one row of 16×32 cells per model, in `APPEARANCE_ORDER`. Frames are trimmed to
+  their pixels, like TexturePacker's output.
+- **Names:** `misa-<rest>` becomes `<appearance>-<rest>`, e.g. `cozy-guide-male-front-walk.000`.
+- **Recoloring:** each model swaps Misa's colors by role: hair, skin, outfit and boots. Every
+  model keeps Misa's blue eyes and navy headphones. The eyes and headphone cups are different
+  blues, so recoloring one never touches the other.
+- **Male models** get short hair and the Figma's charcoal shirt over Misa's light grey legs:
+  - Front views drop the long side locks at fixed positions (rows 22–25, outer columns).
+  - Side and back views cut the hair below a set distance from the top of the head, close the
+    outline, and fill any hole in the back view with shirt color.
+  - The shirt is recolored only above the waist line, so the legs keep their greys.
+- **Both Tech Friend models** share teal hair (`TECH_FRIEND_HAIR`).
+
+To change the art or a color, edit the script and run it from the repository root (needs
+Pillow). Pass a file path to also save an 8× preview of every frame:
+
+    python frontend/scripts/gen_npc_models.py [preview.png]
+
+### The sprite selector (creation form)
+
+| Part | Implementation |
+| --- | --- |
+| `NpcModelSprite` (`npcDisplay.tsx`) | Draws a model's `-front` frame from the atlas as a CSS background, at `scale` times its size. It reads frame positions from `npc-atlas.json`, so the form, the chat window and the game show the same art. Every model is drawn in a box the size of the largest frame, so switching models doesn't shift the layout |
+| Model cards (`NpcPersonaForm.tsx`) | Six cards in "Male Models" and "Female Models" rows. They are one Chakra radio group (`useRadioGroup` / `useRadio`), so the keyboard works and exactly one is selected. The selected card has a purple border |
+| Live preview | The panel header's avatar (1.3×) and the preview card (4.5×) show the selected model |
+| Unknown ID | `NpcModelSprite` falls back to Sky Explorer · Female's frame rather than throwing |
+
+### In town (`TownGameScene.ts`)
+
+- `preload()` loads the atlas as `NPC_ATLAS` (`'npc-atlas'`), next to the players' `'atlas'`.
+- `create()` makes four walk animations for every model, `<appearance>-<direction>-walk`, at the
+  players' 10 fps.
+- `_onNpcUpdated` draws the guide as `<prefix>-<rotation>` and plays `<prefix>-<rotation>-walk`
+  while it moves.
+  - The prefix is `npc.appearance`, or the default model's ID if the atlas has no frames for it
+    (`_npcSpritePrefix`).
+  - The sprite is drawn at `NPC_SPRITE_SCALE = 2`, so the 16×32 frames match the 32×64 players.
+- Players still use Misa.
+
+### Chat window
+
+The header avatar is now `NpcModelSprite` for `npc.appearance`, replacing the Misa-only
+`NpcAvatar`.
+
+### Testing each model locally (`NPC_DEMO_APPEARANCE`)
+
+The demo town is created without a guide config, so it always got the default model.
+`townService/src/Server.ts` now reads `NPC_DEMO_APPEARANCE` when creating it:
+
+    DEMO_TOWN_ID=npc-demo NPC_PATROL_DEMO=true NODE_ENV=development \
+    NPC_DEMO_APPEARANCE=cozy-guide-male npm start   # in townService/
+
+Then join `npc-demo`. To try another model, stop the town service and start it again with a new
+value.
+
+- It only applies when `NODE_ENV=development`.
+- The value is checked by `parseNpcAppearance` in `townService/src/town/NpcConfig.ts`. Its list of
+  IDs is a `Record<NpcAppearanceID, true>`, so the compiler flags it if the shared type changes.
+- An invalid value logs a warning, and the demo town gets the default guide.
+
+### Tests
+
+- `npcDisplay.test.tsx`:
+  - the atlas has the standing and walk frames for every model in every direction, and every
+    frame lies inside the image;
+  - `NpcModelSprite` shows the right frame, and shows the default model, without throwing, for an
+    unknown ID.
+- `NpcPersonaForm.test.tsx`: the six cards, selecting exactly one, and the header avatar and
+  preview following the selected card.
+- `TownSelection.test.tsx`: picks the model through the cards.
+- `NpcConfig.test.ts`: `parseNpcAppearance` accepts the six IDs (ignoring surrounding
+  whitespace) and rejects anything else.
+
+The scene's fallback (`_npcSpritePrefix`) isn't unit tested, because the scene needs a running
+Phaser game. It guards against an atlas that is missing a model's frames. An unknown ID can't
+reach it through the demo town, because `parseNpcAppearance` rejects it first.
+
+## Task 3.7: Proximity session lifecycle (#45)
+
+`TownController` now tells the server when the NPC chat opens and closes, so the NPC stops and
+resumes its patrol: `openNpcChat()` emits `npcChatStarted(npc.id)` when it actually opens, and
+`closeNpcChat()` emits `npcChatEnded(npc.id)` when it actually closes. A server-sent
+`npcChatClosed` closes the window through the same `closeNpcChat()`, so it answers with
+`npcChatEnded` like any other close: a rejection of an earlier `npcChatStarted` can arrive after
+the player has reopened the window, and closing silently there would leave the server holding them
+as a chatter with the NPC stopped. The server ignores `npcChatEnded` from a player who is not
+chatting. `setNearNpc(false)` now also closes an open chat, so walking away
+closes the window immediately rather than waiting for the server's answer; the server's own
+out-of-range check is idempotent with it. The range rule and the reason for the server's extra
+tolerance are in [npc-backend-design.md](npc-backend-design.md), under Task 3.7.
+
+`TownGameScene._tryOpenNpcChat` emits one `playerMovement` with the sprite's current
+`getBounds().centerX/centerY` just before opening the chat. `update()` only emits when the
+rotation or the moving flag changes, never on position alone, so a player who walks to the NPC
+in a straight line and presses **E** while still moving would otherwise leave the server holding
+the position from where that walk began — and the server's range check would reject them. It goes
+out on the same socket as `npcChatStarted`, so it arrives first. `update()`'s emit rule is
+unchanged.

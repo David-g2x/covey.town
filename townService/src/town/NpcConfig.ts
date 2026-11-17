@@ -1,8 +1,8 @@
-import { NpcConfig, NpcConfigInput } from '../types/CoveyTownSocket';
+import { NpcAppearanceID, NpcConfig, NpcConfigInput } from '../types/CoveyTownSocket';
 
 /**
  * The default AI Town Guide. Used when a town is created without an `npcConfig` (the
- * "Add an AI Town Guide" toggle is off), and for any individual field a request leaves out.
+ * "Customize AI Town Guide" toggle is off), and for any individual field a request leaves out.
  *
  * `shared/` is types-only, so this runtime object lives here and is the single source of
  * these values on the server.
@@ -38,4 +38,28 @@ export function resolveNpcConfig(
     resolved.personality = input.personality;
   }
   return resolved;
+}
+
+// A Record, so the compiler flags this list if an ID is added to or removed from NpcAppearanceID
+const appearanceIDs: Record<NpcAppearanceID, true> = {
+  'sky-explorer-male': true,
+  'cozy-guide-male': true,
+  'tech-friend-male': true,
+  'sky-explorer-female': true,
+  'cozy-guide-female': true,
+  'tech-friend-female': true,
+};
+
+/**
+ * Checks a character model ID that did not come through request validation, such as the
+ * NPC_DEMO_APPEARANCE environment variable.
+ *
+ * @param value the text to check; surrounding whitespace is ignored
+ * @returns the ID, or undefined if `value` is not one of the NpcAppearanceIDs
+ */
+export function parseNpcAppearance(value: string | undefined): NpcAppearanceID | undefined {
+  const trimmed = value?.trim();
+  return trimmed && Object.prototype.hasOwnProperty.call(appearanceIDs, trimmed)
+    ? (trimmed as NpcAppearanceID)
+    : undefined;
 }

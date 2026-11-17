@@ -56,7 +56,9 @@ describe('NpcPatrol', () => {
     // Finish the remaining 50 ms of waiting, then walk for 100 ms.
     const location = patrol.advance(150);
 
-    expect(Math.hypot(location.x - target.x, location.y - target.y)).toBeCloseTo(NPC_PATROL_SPEED * 0.1);
+    expect(Math.hypot(location.x - target.x, location.y - target.y)).toBeCloseTo(
+      NPC_PATROL_SPEED * 0.1,
+    );
     expect(location.moving).toBe(true);
   });
 
@@ -100,7 +102,9 @@ describe('NpcPatrol', () => {
     const forward = patrol.advance(loopMs);
 
     expect(forward.rotation).toBe('right');
-    expect(Math.hypot(forward.x - start.x, forward.y - start.y)).toBeCloseTo(NPC_PATROL_SPEED * 0.1);
+    expect(Math.hypot(forward.x - start.x, forward.y - start.y)).toBeCloseTo(
+      NPC_PATROL_SPEED * 0.1,
+    );
   });
 
   it('keeps patrols independent and protects stored coordinates', () => {

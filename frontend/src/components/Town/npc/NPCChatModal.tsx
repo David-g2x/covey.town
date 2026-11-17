@@ -7,7 +7,7 @@ import useTownController from '../../../hooks/useTownController';
 import { CatchUpRequest, NpcModel, RecommendationRequest } from '../../../types/CoveyTownSocket';
 import CatchUpView, { CatchUpOption } from './CatchUpView';
 import FindActivityView from './FindActivityView';
-import { NpcAvatar, personalityLabels } from './npcDisplay';
+import { NpcModelSprite, personalityLabels } from './npcDisplay';
 import useNpcChatStream, { NpcChatFeedMessage } from './useNpcChatStream';
 
 /**
@@ -237,7 +237,7 @@ export default function NPCChatModal({
       onBlur={() => setTyping(false)}
       sx={{ '@keyframes npcChatBlink': { '50%': { opacity: 0 } } }}>
       <Flex align='center' gap={3} px={3} py={2} borderBottomWidth='1px'>
-        <NpcAvatar />
+        <NpcModelSprite appearance={npc.appearance} />
         <Box flex='1' minW={0}>
           <Text fontSize='md' fontWeight='bold' isTruncated>
             {npc.name}{' '}

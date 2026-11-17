@@ -1,5 +1,5 @@
 import { NpcConfig } from '../types/CoveyTownSocket';
-import { defaultNpcConfig, resolveNpcConfig } from './NpcConfig';
+import { defaultNpcConfig, parseNpcAppearance, resolveNpcConfig } from './NpcConfig';
 
 describe('NpcConfig', () => {
   describe('defaultNpcConfig', () => {
@@ -73,5 +73,27 @@ describe('NpcConfig', () => {
       expect(first.name).toBe('First');
       expect(second.name).toBe('Second');
     });
+  });
+
+  describe('parseNpcAppearance', () => {
+    it.each([
+      'sky-explorer-male',
+      'cozy-guide-male',
+      'tech-friend-male',
+      'sky-explorer-female',
+      'cozy-guide-female',
+      'tech-friend-female',
+    ])('Accepts %s', id => {
+      expect(parseNpcAppearance(id)).toBe(id);
+    });
+    it('Ignores surrounding whitespace', () => {
+      expect(parseNpcAppearance('  cozy-guide-male \n')).toBe('cozy-guide-male');
+    });
+    it.each([undefined, '', '   ', 'cozy-guide', 'Cozy-Guide-Male', 'toString', '__proto__'])(
+      'Rejects %p',
+      value => {
+        expect(parseNpcAppearance(value)).toBeUndefined();
+      },
+    );
   });
 });

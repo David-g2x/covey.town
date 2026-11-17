@@ -20,15 +20,37 @@ import {
   Tr,
   useToast,
 } from '@chakra-ui/react';
-import { Town } from '../../generated/client';
+import {
+  NpcAppearanceID as ApiNpcAppearanceID,
+  NpcConfigInput as ApiNpcConfigInput,
+  NpcPersonality as ApiNpcPersonality,
+  Town,
+} from '../../generated/client';
 import useLoginController from '../../hooks/useLoginController';
 import TownController from '../../classes/TownController';
 import useVideoContext from '../VideoCall/VideoFrontend/hooks/useVideoContext/useVideoContext';
+import { NpcConfig } from '../../types/CoveyTownSocket';
+import { defaultNpcConfig } from '../Town/npc/npcDisplay';
+import NpcPersonaForm from './NpcPersonaForm';
+
+/**
+ * Converts the form's guide config to the generated client's request type. The client models the
+ * IDs as string enums with the same values as the shared string unions, so this is a re-typing.
+ */
+function toNpcConfigRequest(config: NpcConfig): ApiNpcConfigInput {
+  return {
+    name: config.name,
+    appearance: config.appearance as ApiNpcAppearanceID,
+    personality: config.personality as ApiNpcPersonality,
+  };
+}
 
 export default function TownSelection(): JSX.Element {
   const [userName, setUserName] = useState<string>('');
   const [newTownName, setNewTownName] = useState<string>('');
   const [newTownIsPublic, setNewTownIsPublic] = useState<boolean>(true);
+  const [npcIsEnabled, setNpcIsEnabled] = useState<boolean>(true);
+  const [npcConfig, setNpcConfig] = useState<NpcConfig>({ ...defaultNpcConfig });
   const [townIDToJoin, setTownIDToJoin] = useState<string>('');
   const [currentPublicTowns, setCurrentPublicTowns] = useState<Town[]>();
   const [isJoining, setIsJoining] = useState<boolean>(false);
@@ -153,6 +175,15 @@ export default function TownSelection(): JSX.Element {
       });
       return;
     }
+    const npcName = npcConfig.name.trim();
+    if (npcIsEnabled && npcName.length === 0) {
+      toast({
+        title: 'Unable to create town',
+        description: 'Please enter a name for your AI Town Guide',
+        status: 'error',
+      });
+      return;
+    }
     const isHighLatencyTownService =
       process.env.NEXT_PUBLIC_TOWNS_SERVICE_URL?.includes('onrender.com');
     let loadingToast: ToastId | undefined = undefined;
@@ -181,6 +212,8 @@ export default function TownSelection(): JSX.Element {
       const newTownInfo = await townsService.createTown({
         friendlyName: newTownName,
         isPubliclyListed: newTownIsPublic,
+        // With the toggle off, the server sets up its default guide
+        ...(npcIsEnabled ? { npcConfig: toNpcConfigRequest({ ...npcConfig, name: npcName }) } : {}),
       });
       clearTimeout(connectWatchdog);
       setIsJoining(false);
@@ -258,41 +291,52 @@ export default function TownSelection(): JSX.Element {
             <Heading p='4' as='h2' size='lg'>
               Create a New Town
             </Heading>
-            <Flex p='4'>
-              <Box flex='1'>
-                <FormControl>
-                  <FormLabel htmlFor='townName'>New Town Name</FormLabel>
-                  <Input
-                    name='townName'
-                    placeholder='New Town Name'
-                    value={newTownName}
-                    onChange={event => setNewTownName(event.target.value)}
-                  />
-                </FormControl>
-              </Box>
-              <Box>
-                <FormControl>
-                  <FormLabel htmlFor='isPublic'>Publicly Listed</FormLabel>
-                  <Checkbox
-                    id='isPublic'
-                    name='isPublic'
-                    isChecked={newTownIsPublic}
-                    onChange={e => {
-                      setNewTownIsPublic(e.target.checked);
-                    }}
-                  />
-                </FormControl>
-              </Box>
-              <Box>
+            <Box px='4' pb='4'>
+              <Flex gap='2' mb='4'>
+                <Box flex='1'>
+                  <FormControl>
+                    <FormLabel htmlFor='townName'>New Town Name</FormLabel>
+                    <Input
+                      id='townName'
+                      name='townName'
+                      placeholder='New Town Name'
+                      value={newTownName}
+                      onChange={event => setNewTownName(event.target.value)}
+                    />
+                  </FormControl>
+                </Box>
+                <Box>
+                  <FormControl>
+                    <FormLabel htmlFor='isPublic'>Publicly Listed</FormLabel>
+                    <Checkbox
+                      id='isPublic'
+                      name='isPublic'
+                      isChecked={newTownIsPublic}
+                      onChange={e => {
+                        setNewTownIsPublic(e.target.checked);
+                      }}
+                    />
+                  </FormControl>
+                </Box>
+              </Flex>
+              <NpcPersonaForm
+                isEnabled={npcIsEnabled}
+                onEnabledChange={setNpcIsEnabled}
+                config={npcConfig}
+                onConfigChange={setNpcConfig}
+                isDisabled={isJoining}
+              />
+              <Flex justify='flex-end' mt='4'>
                 <Button
                   data-testid='newTownButton'
+                  colorScheme='blue'
                   onClick={handleCreate}
                   isLoading={isJoining}
                   disabled={isJoining}>
                   Create
                 </Button>
-              </Box>
-            </Flex>
+              </Flex>
+            </Box>
           </Box>
           <Heading p='4' as='h2' size='lg'>
             -or-
