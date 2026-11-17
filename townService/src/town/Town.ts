@@ -35,6 +35,7 @@ import ConversationChatBuffer, {
 import GameAreaFactory from './games/GameAreaFactory';
 import InteractableArea from './InteractableArea';
 import Npc from './Npc';
+import facingDirection from './NpcFacing';
 import NpcPatrol, { defaultNpcWaypoints, NPC_PATROL_SPEED, NPC_PATROL_PAUSE_MS } from './NpcPatrol';
 import NpcAreaConfig, { fallbackAreaConfig, loadAreaConfig } from './npc/NpcAreaConfig';
 import { resolveNpcConfig } from './NpcConfig';
@@ -422,10 +423,26 @@ export default class Town {
     if (isFirstChatter) {
       this._npcPatrolWasRunningBeforeChat = this._npcPatrolTimer !== undefined;
       this.stopNpcPatrol();
-      // Task 3.4 (#42) turns the NPC toward the player: it should replace this location's
-      // rotation with the direction from the NPC to `player.location`. Standing still and
-      // switching state is all that belongs to this task.
-      this.updateNpcMovement({ ...npc.location, moving: false }, 'facing-player');
+      this._faceNpcChatter();
+    }
+  }
+
+  /**
+   * Faces the earliest active chatter without moving the NPC or repeating an unchanged broadcast.
+   * Set insertion order keeps the first accepted active chatter as the facing target.
+   */
+  private _faceNpcChatter(): void {
+    const targetID = this._npcChatters.values().next().value;
+    const target = this._players.find(player => player.id === targetID);
+    const npc = this._npc?.toModel(this._npcConfig);
+    if (!npc || !target) return;
+    const rotation = facingDirection(npc.location, target.location);
+    if (
+      npc.location.rotation !== rotation ||
+      npc.location.moving ||
+      npc.state !== 'facing-player'
+    ) {
+      this.updateNpcMovement({ ...npc.location, rotation, moving: false }, 'facing-player');
     }
   }
 
@@ -462,6 +479,7 @@ export default class Town {
       return false;
     }
     if (this._npcChatters.size > 0) {
+      this._faceNpcChatter();
       return true;
     }
     const npc = this._npc?.toModel(this._npcConfig);
@@ -571,6 +589,7 @@ export default class Town {
       try {
         this._updatePlayerLocation(newPlayer, movementData);
         this._endNpcChatIfOutOfRange(newPlayer, socket);
+        this._faceNpcChatter();
       } catch (err) {
         logError(err);
       }

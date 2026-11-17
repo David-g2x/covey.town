@@ -10,6 +10,7 @@ import GameArea from './interactables/GameArea';
 import Transporter from './interactables/Transporter';
 import ViewingArea from './interactables/ViewingArea';
 import { APPEARANCE_ORDER, defaultNpcConfig } from './npc/npcDisplay';
+import facingDirection from './npc/facingDirection';
 
 // Still not sure what the right type is here... "Interactable" doesn't do it
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -77,6 +78,8 @@ export default class TownGameScene extends Phaser.Scene {
   private _ready = false;
 
   private _paused = false;
+
+  private _lastNpcMovementSentAt = 0;
 
   public coveyTownController: TownController;
 
@@ -275,34 +278,53 @@ export default class TownGameScene extends Phaser.Scene {
     ) {
       return;
     }
+    if (
+      this.coveyTownController.npcChatOpen ||
+      !this.coveyTownController.isNearNpc ||
+      !this.coveyTownController.npc
+    )
+      return;
     this._sendFreshLocationBeforeOpeningNpcChat();
     this.coveyTownController.openNpcChat();
   };
 
   /**
-   * Sends our current position before the chat opens, so the server judges `npcChatStarted`
-   * against where we are now.
+   * Stops and turns once, then sends our current center before npcChatStarted on the same socket.
    *
-   * `update()` only emits `playerMovement` when the rotation or the moving flag changes, so a
-   * player who walks to the NPC in a straight line and presses E while still moving leaves the
-   * server holding the position from where that walk began, and the server's range check would
-   * reject them. This goes out on the same socket as `npcChatStarted`, so it arrives first.
-   *
-   * Does nothing when the chat is already open, when we are not near the NPC (the controller
-   * would refuse to open it anyway), or before the first `update()` has recorded a location.
+   * Periodic nearby movement can still lag behind the current frame. This immediate snapshot
+   * ensures the range check sees the opening position, even before the first update.
    */
   private _sendFreshLocationBeforeOpeningNpcChat(): void {
     if (this.coveyTownController.npcChatOpen || !this.coveyTownController.isNearNpc) {
       return;
     }
     const sprite = this.coveyTownController.ourPlayer.gameObjects?.sprite;
-    if (!sprite || !this._lastLocation) {
+    if (!sprite) {
       return;
     }
+    const npcBounds = this._npcSprite?.getBounds();
+    const npc = npcBounds
+      ? { x: npcBounds.centerX, y: npcBounds.centerY }
+      : this.coveyTownController.npc?.location;
+    if (!npc) return;
     const bounds = sprite.getBounds();
-    this._lastLocation.x = bounds.centerX;
-    this._lastLocation.y = bounds.centerY;
+    const center = { x: bounds.centerX, y: bounds.centerY };
+    const rotation = facingDirection(
+      { ...this.coveyTownController.ourPlayer.location, ...this._lastLocation, ...center },
+      npc,
+    );
+    (sprite.body as Phaser.Physics.Arcade.Body).setVelocity(0);
+    sprite.anims.stop();
+    sprite.setTexture('atlas', `misa-${rotation}`);
+    this._lastLocation = { ...center, rotation, moving: false };
     this.coveyTownController.emitMovement(this._lastLocation);
+  }
+
+  /** Binds E to the same opening path used by the clickable prompt. */
+  private _bindNpcChatKey(): void {
+    assert(this.input.keyboard);
+    this._npcChatKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E, false);
+    this._npcChatKey.on('down', this._tryOpenNpcChat);
   }
 
   /** Tells the controller whether our player is within chatting range of the NPC */
@@ -447,7 +469,10 @@ export default class TownGameScene extends Phaser.Scene {
       if (
         !this._lastLocation ||
         (isMoving && this._lastLocation.rotation !== primaryDirection) ||
-        this._lastLocation.moving !== isMoving
+        this._lastLocation.moving !== isMoving ||
+        (isMoving &&
+          Date.now() - this._lastNpcMovementSentAt >= 100 &&
+          (this.coveyTownController.npcChatOpen || this.coveyTownController.isNearNpc))
       ) {
         if (!this._lastLocation) {
           this._lastLocation = {
@@ -473,6 +498,7 @@ export default class TownGameScene extends Phaser.Scene {
           }
         });
         this.coveyTownController.emitMovement(this._lastLocation);
+        this._lastNpcMovementSentAt = Date.now();
       }
 
       this._updateNpcProximity();
@@ -733,8 +759,7 @@ export default class TownGameScene extends Phaser.Scene {
     this.coveyTownController.removeListener('npcChatChanged', this._refreshNpcPrompt);
     this.coveyTownController.addListener('npcChatChanged', this._refreshNpcPrompt);
     // Not captured (false), so the E key still reaches text fields when the game is paused
-    this._npcChatKey = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.E, false);
-    this._npcChatKey.on('down', this._tryOpenNpcChat);
+    this._bindNpcChatKey();
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, this._cleanupNpc);
     this.events.once(Phaser.Scenes.Events.DESTROY, this._cleanupNpc);
 
