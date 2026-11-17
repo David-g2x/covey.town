@@ -47,6 +47,7 @@ export interface CatchUpWindow {
  */
 export interface ConversationChatBufferView {
   hasSession(areaID: InteractableID): boolean;
+  sessionVersion(areaID: InteractableID): number | undefined;
   getWindow(areaID: InteractableID, playerID: PlayerID, now?: number): CatchUpWindow | undefined;
   topicSetAt(areaID: InteractableID): number | undefined;
   messageCount(areaID: InteractableID): number;
@@ -54,6 +55,7 @@ export interface ConversationChatBufferView {
 
 /** One conversation area's live session: from the topic being set until the area empties */
 interface AreaSession {
+  version: number;
   topicSetAt: number;
   messages: StampedChatMessage[];
   /**
@@ -74,6 +76,8 @@ interface AreaSession {
 export default class ConversationChatBuffer implements ConversationChatBufferView {
   private readonly _sessions: Map<InteractableID, AreaSession> = new Map();
 
+  private _nextSessionVersion = 0;
+
   private readonly _clock: () => number;
 
   /**
@@ -93,6 +97,11 @@ export default class ConversationChatBuffer implements ConversationChatBufferVie
     return this._sessions.has(areaID);
   }
 
+  /** Server-only identity: distinguishes sessions even if their topics and timestamps match. */
+  public sessionVersion(areaID: InteractableID): number | undefined {
+    return this._sessions.get(areaID)?.version;
+  }
+
   /**
    * Starts a session for an area whose topic was just set, discarding anything held for a
    * previous session.
@@ -101,7 +110,13 @@ export default class ConversationChatBuffer implements ConversationChatBufferVie
    * @param at when the topic was set; defaults to now
    */
   public startSession(areaID: InteractableID, at: number = this.now()): void {
-    this._sessions.set(areaID, { topicSetAt: at, messages: [], entryTimes: new Map() });
+    this._nextSessionVersion += 1;
+    this._sessions.set(areaID, {
+      version: this._nextSessionVersion,
+      topicSetAt: at,
+      messages: [],
+      entryTimes: new Map(),
+    });
   }
 
   /**

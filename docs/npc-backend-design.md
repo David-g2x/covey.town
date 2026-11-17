@@ -260,7 +260,7 @@ All of the earlier findings were confirmed:
 | --- | --- |
 | "Catch Up on a Conversation" list: `"<topic> · <playerNames>"`, e.g. "Software Engineering Project · Taylor & Morgan" | `ActiveConversationAreaInfo.topic`, `.playerNames` |
 | One paragraph naming who said what: "Catch-up — Software Engineering Project: Taylor and Morgan discussed their project. They agreed to keep the demo simple…" | `CatchUpResponse.topic` + `.summary` |
-| *(not shown in the UI)* | `CatchUpResponse.bullets`: up to 5 `CatchUpBullet`s with `raisedBy`, so attribution can be tested (Story 3) |
+| Structured highlights below the summary, labeled Point, Decision or Question with author names | `CatchUpResponse.bullets`: up to 5 `CatchUpBullet`s with `raisedBy`, also used to test attribution (Story 3) |
 | "There are no current conversations yet." | an empty `ActiveConversationAreaInfo[]` |
 
 **Team decision:** the response includes **both** the `summary` paragraph (for the UI)
@@ -915,3 +915,99 @@ Closing, walking away, or disconnecting hands off to the earliest remaining join
 (Set insertion order). Only the last departure resumes the existing patrol progress.
 Unchanged facing/state produces no additional npcUpdated broadcast. No server event
 rotates a player; each client controls only its own opening turn.
+
+## Tasks 3.9 and 3.10: Conversation list and catch-up summaries
+
+The local Task 3.10 implementation extends the Task 3.9 controller/list originally
+copied from PR #52, head `98d47fd21525dd0d04e62c38ce5f8e95e72c3f12`. PR #52 has
+since merged upstream at head `7a36f233ea218fcd5383e04c15deb5bc0c5a7fa8`; its four
+dependency source/test files are unchanged between those heads. No local merge or
+cherry-pick was performed. When updating this branch against main, retain the shared
+list/controller implementation and the Task 3.10 POST method/tests without duplication.
+The list source is unchanged from #52. Its test file adds only a live session to the
+no-topic fixture and a stub for the read-only sessionVersion method. The POST route,
+module-scoped service and added authentication/HTTP/socket tests belong to Task 3.10.
+
+Both routes use the existing town session authentication and configured NPC IDs:
+
+```text
+GET  /towns/{townID}/npcs/{npcID}/conversationAreas
+POST /towns/{townID}/npcs/{npcID}/catchUp   { "interactableID": "Foyer Table 1" }
+Header: X-Session-Token
+```
+
+Invalid town/token/NPC returns 400; malformed bodies or missing headers return 422
+through generated tsoa validation. The list includes only conversation areas with a
+topic, occupants, and a live buffer session, served by the requested guide. It sorts
+by occupant count descending, then name. Configured exclusions still apply. The
+guide currently serves the whole town; the list is not restricted to its spawn zone.
+`messageCount` is retained history, at most 500 messages, not the full session or a
+particular player's missed count.
+
+Range: PR #52 explicitly omitted an additional REST range check. Tasks 3.7/3.4 now
+enforce proximity when opening/maintaining NPC chat and handle walk-away closure.
+The catch-up routes preserve that interaction behavior and existing recommendation
+route authentication; they do not introduce the extra range check from Task 1.7's
+older proposal. Authenticated direct REST callers may request from outside NPC range.
+
+`CatchUpService` selects the eligible area and calls `ConversationChatBuffer.getWindow`.
+Start is topicSetAt, end is min(latest current entry, now), clamped to start by the
+buffer. Outside-area requests end at now. Both boundaries are inclusive. Re-entry
+replaces the entry time, and can re-summarize messages already seen. Only retained
+recorded text is available; neither audio nor a complete session is implied.
+
+After the LLM finishes, the service rechecks eligibility, topic and the buffer's
+server-only sessionVersion. A replaced/ended session returns no_active_area without
+the old summary. Versions distinguish even sessions restarted at the same millisecond
+with the same topic; getWindow's selection and boundary behavior are unchanged.
+
+The controller shares one service instance across requests. Its weak town keys and
+per-player timestamps scope cooldown to a town/player, across NPCs. Every authenticated
+attempt reserves 30 seconds synchronously, including inactive, empty, and failed attempts.
+Expired entries are pruned on requests. This is in-memory state for the repository's
+single-process architecture; it resets on restart and is not a distributed limiter.
+
+| Status | Behavior |
+| --- | --- |
+| `ok` | one summary paragraph and at most five distinct attributed bullets |
+| `nothing_missed` | empty selected window, no LLM call |
+| `no_active_area` | selected area is not eligible, no LLM call |
+| `rate_limited` | rounded-up `retryAfterSec`, no LLM call |
+| `llm_unavailable` | model/API/validation failure or total five-second deadline |
+
+All non-ok replies have empty bullets. Topic/window metadata is added by the server
+when a window exists; rate-limited replies carry the requested ID and retry metadata.
+Claude returns only summary/bullets. `CatchUpPrompt.ts` uses the configured fixed
+personality text, followed by the six approved recap rules; recommendation instructions
+are not imported. Topic and `{author, body}` messages are JSON in a separate user turn.
+Player IDs, tokens, internal area/window metadata and API keys are not serialized.
+
+The validator rejects malformed JSON, extra/missing fields, empty/multiline summaries,
+invalid/duplicate/empty bullets, excessive count, invalid kinds, text over 300 characters,
+and missing/unknown/duplicate raisedBy names. Names in raisedBy must exactly match
+server-stamped authors in the selected window. Literal names of those authors in prose
+must also occur in raisedBy. Matching uses Unicode word boundaries and literal escaping.
+Prose name matching is case-insensitive; raisedBy still requires exact stamped names.
+Unicode line/paragraph separators are rejected alongside ordinary newlines.
+The model is instructed to name only these authors and never infer names from bodies.
+Free prose still has a semantic limitation: structural checks cannot reliably recognize
+every invented person name or establish that each statement is grounded. Mocked tests
+do not prove Claude will always obey the semantic or prompt-injection rules. Real-model
+evaluation of grounding, unfamiliar names, disagreements and corrections remains needed.
+
+The collector races the entire stream against a five-second timer and aborts the provider;
+the deadline does not restart on chunks and can return even if an injected stream ignores
+abort. It also limits collected output to 16,000 characters. The existing Claude client
+and its `ANTHROPIC_API_KEY` environment variable are reused without changing recommendations.
+
+The timer is supplemented by monotonic elapsed-time checks so delayed timer callbacks
+cannot accept a reply already past the deadline. Injected test deadlines can be shorter,
+but cannot extend the production maximum. CatchUpLimits.ts owns the 30-second cooldown,
+five-bullet/300-character limits, allowed kinds, time conversion and response-buffer cap.
+Prompt limits interpolate these constants and the existing MAX_MESSAGES_PER_AREA; the
+existing DEFAULT_TIMEOUT_MS supplies the five-second duration. Shared declaration
+comments retain the team's literal limits for tsoa schema generation.
+
+Regenerate locally with `npm run prestart` in townService, then `npm run client` in frontend.
+Generated routes, OpenAPI and client directories are ignored by the repository.
+See [the local review handoff](task-3.10-handoff.md) for setup and manual testing.

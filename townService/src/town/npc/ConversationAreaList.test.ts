@@ -19,6 +19,7 @@ describe('listActiveConversationAreas', () => {
   let sessions: Map<InteractableID, { topicSetAt: number; messageCount: number }>;
 
   const conversationChatBuffer: ConversationChatBufferView = {
+    sessionVersion: areaID => sessions.get(areaID)?.topicSetAt,
     hasSession: areaID => sessions.has(areaID),
     getWindow: () => undefined,
     topicSetAt: areaID => sessions.get(areaID)?.topicSetAt,
@@ -102,6 +103,7 @@ describe('listActiveConversationAreas', () => {
       const area = new ConversationArea({ id: 'Table 1', occupants: [] }, areaBox, townEmitter);
       area.add(createPlayerForTesting());
       interactables.push(area);
+      sessions.set('Table 1', { topicSetAt: 1000, messageCount: 0 });
       expect(list()).toEqual([]);
     });
     it('Leaves out a conversation area with a topic but nobody in it', () => {

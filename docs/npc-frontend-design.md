@@ -405,3 +405,35 @@ event at most every 100ms, in addition to immediate direction/state changes. Thi
 lets the server track facing without changing movement traffic elsewhere. Facing
 therefore follows received snapshots (up to 100ms plus network latency), rather than
 being continuous between snapshots. Walking out of range uses the existing closure.
+
+## Task 3.10: Catch-up endpoint connection
+
+The existing Catch Up picker now uses the server's conversationAreas route, refreshed
+every three seconds while NPC chat is open. Topic/occupant changes no longer rely on
+the browser's stale area list. Loading and list failures have explicit UI states.
+TownController wraps the generated list and POST catchUp calls; useNpcCatchUp owns
+request state and status messages. Successful responses enter the existing chat feed
+with structured topic/summary/bullets data on NpcChatFeedMessage.catchUp. The bubble
+shows the topic as a short heading, the summary paragraph, then a real unordered list
+of the returned bullets. Each item labels its kind as Point, Decision or Question and
+shows its raisedBy names. The list is never padded, and zero bullets omit the list.
+All fields render as plain React text, including HTML-looking content, without Markdown
+or HTML interpretation. Long content wraps within the existing scrolling chat panel.
+The exchange remains local and is excluded from free-form LLM history; displaying it
+does not call Claude again. Non-success statuses remain ordinary text bubbles.
+
+Pending summaries disable competing submissions and display a loading message. All
+five statuses and network failures are handled. Closing chat, walking away, a server
+close, or unmount cancels outstanding client requests and invalidates their generation;
+late results cannot appear in a fresh chat even if cancellation is ignored. Cancellation
+of the browser request does not undo the backend cooldown. Existing focus-based keyboard
+pause/resume, facing, patrol, close and streaming-chat behavior are retained.
+
+The hook also subscribes to existing topicChange, occupantsChange and
+conversationAreaChatCleared events. Topic changes, last departure or session clearing
+cancel the selected pending summary, and cleanup removes all subscriptions. A final
+server list check matches the response topic/windowStart to the selected topic/topicSetAt
+before displaying ok/nothing_missed, covering session changes while the POST was in transit.
+Reopening chat starts a fresh request lifetime even when close/open are batched in one
+React render. The list refresh interval is named CONVERSATION_REFRESH_INTERVAL_MS; rate
+limit copy uses the backend retry value rather than duplicating the cooldown policy.
