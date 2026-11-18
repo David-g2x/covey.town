@@ -61,6 +61,13 @@ const bulletLabels: Record<CatchUpBullet['kind'], string> = {
   question: 'Question',
 };
 
+/** Recognizes explicit catch-up commands without sending them to free-form NPC chat. */
+function catchUpTopic(text: string): string | undefined {
+  const match = /^(?:please\s+)?catch\s+(?:me\s+)?up(?:\s+on\s+(.+?))?[.!?]?$/i.exec(text.trim());
+  if (!match) return undefined;
+  return (match[1] ?? '').trim().replace(/^["“'](.*)["”']$/, '$1');
+}
+
 function ChatBubble({ message }: { message: NpcChatFeedMessage }): JSX.Element {
   const fromPlayer = message.role === 'user';
   return (
@@ -221,7 +228,27 @@ export default function NPCChatModal({
   const sendDraft = (event: React.FormEvent) => {
     event.preventDefault();
     if (draft.trim() && !busy) {
-      send(draft);
+      const topic = catchUpTopic(draft);
+      if (topic !== undefined) {
+        const matches = catchUp.conversations.filter(
+          area => area.topic.trim().toLowerCase() === topic.toLowerCase(),
+        );
+        if (matches.length === 1 && !catchUp.loadingList && !catchUp.listError) {
+          const area = matches[0];
+          setView('chat');
+          void catchUp.requestCatchUp({ interactableID: area.interactableID }, area);
+        } else {
+          setView('catch-up');
+          addLocalExchange(
+            draft.trim(),
+            catchUp.loadingList
+              ? 'Loading conversations. Choose one below when the list is ready.'
+              : 'Choose an active conversation below so I can catch you up.',
+          );
+        }
+      } else {
+        send(draft);
+      }
       setDraft('');
     }
   };

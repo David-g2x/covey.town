@@ -316,7 +316,7 @@ export interface CatchUpResponse {
   windowStart?: number;
   /** End of the summarised window (epoch ms): the earlier of the player's entry time or now */
   windowEnd?: number;
-  /** Seconds until the player may ask again; set when status is 'rate_limited' */
+  /** Remaining cooldown at response time, rounded up to seconds; may be set for any status. 0 permits another request. */
   retryAfterSec?: number;
 }
 

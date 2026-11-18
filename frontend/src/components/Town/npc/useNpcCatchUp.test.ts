@@ -10,6 +10,7 @@ import {
 } from '../../../types/CoveyTownSocket';
 import useNpcCatchUp, {
   catchUpResponseText,
+  catchUpRetryText,
   CONVERSATION_REFRESH_INTERVAL_MS,
 } from './useNpcCatchUp';
 
@@ -28,6 +29,7 @@ const response: CatchUpResponse = {
   summary: 'Alex suggested a demo.',
   topic: option.topic,
   windowStart: option.topicSetAt,
+  retryAfterSec: 25,
   bullets: [{ kind: 'point', text: 'A demo was suggested.', raisedBy: ['Alex'] }],
 };
 function resolved<T>(value: T) {
@@ -254,6 +256,9 @@ describe('useNpcCatchUp', () => {
         expect.stringContaining('conversation changed'),
       );
       expect(addExchange.mock.calls[0][1]).not.toBe(response.summary);
+      expect(addExchange.mock.calls[0][1]).toContain(
+        'Please wait 25 seconds before requesting a fresh summary.',
+      );
       unmount();
     },
   );
@@ -268,6 +273,7 @@ describe('useNpcCatchUp', () => {
       await result.current.requestCatchUp({ interactableID: 'Table' }, option);
     });
     expect(addExchange.mock.calls[0][1]).toContain('Could not request a summary');
+    expect(addExchange.mock.calls[0][1]).toContain('Please wait 25 seconds before trying again.');
     expect(result.current.pending).toBe(false);
     unmount();
   });
@@ -296,6 +302,45 @@ describe('useNpcCatchUp', () => {
     expect(cancel).toHaveBeenCalledTimes(1);
     expect(addExchange).not.toHaveBeenCalled();
     unmount();
+  });
+
+  it('Subtracts session-confirmation time before displaying the remaining wait', async () => {
+    jest.useFakeTimers();
+    try {
+      const { result, unmount } = setup();
+      await flush();
+      let finish: (areas: ActiveConversationAreaInfo[]) => void = () => undefined;
+      town.listNpcConversations.mockImplementation(
+        () =>
+          new CancelablePromise(resolve => {
+            finish = resolve;
+          }),
+      );
+      let request: Promise<void>;
+      act(() => {
+        request = result.current.requestCatchUp({ interactableID: 'Table' }, option);
+      });
+      await flush();
+      act(() => {
+        jest.advanceTimersByTime(1500);
+      });
+      await act(async () => {
+        finish([]);
+        await request;
+      });
+      expect(addExchange.mock.calls[0][1]).toBe(
+        'That conversation changed while the summary was loading. Please wait 24 seconds before requesting a fresh summary.',
+      );
+      unmount();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('Formats a one-second wait, an expired cooldown, and missing retry metadata clearly', () => {
+    expect(catchUpRetryText(1)).toBe('Please wait 1 second before requesting another catch-up.');
+    expect(catchUpRetryText(0)).toBe('You can request another catch-up now.');
+    expect(catchUpRetryText(undefined)).toBe('Please wait before requesting another catch-up.');
   });
 
   it('Refreshes the list after a close/reopen batched into one render', async () => {

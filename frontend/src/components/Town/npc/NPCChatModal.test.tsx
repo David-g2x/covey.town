@@ -475,6 +475,76 @@ describe('NPCChatModal', () => {
     });
   });
 
+  describe('Typed catch-up requests', () => {
+    const area: ActiveConversationAreaInfo = {
+      interactableID: 'Foyer Table 1',
+      areaName: 'Foyer Table 1',
+      topic: 'life',
+      topicSetAt: 1000,
+      playerNames: ['Taylor', 'Morgan'],
+      occupantCount: 2,
+      messageCount: 2,
+    };
+
+    async function openWithConversations(areas: ActiveConversationAreaInfo[]) {
+      townController.listNpcConversations.mockImplementation(
+        () => new CancelablePromise(resolve => resolve(areas)),
+      );
+      townController.catchUpWithNpc.mockImplementation(
+        () =>
+          new CancelablePromise(resolve =>
+            resolve({
+              status: 'ok',
+              interactableID: area.interactableID,
+              topic: area.topic,
+              windowStart: area.topicSetAt,
+              summary: 'The participants greeted each other.',
+              bullets: [],
+            }),
+          ),
+      );
+      renderModal();
+      openChat();
+      await act(async () => {});
+    }
+
+    it.each(['Catch me up on "life"', 'catch me up on LIFE', 'Please catch up on “life”'])(
+      'Uses the dedicated catch-up endpoint for %s',
+      async command => {
+        await openWithConversations([area]);
+        sendMessage(command);
+        expect(await screen.findByText('The participants greeted each other.')).toBeInTheDocument();
+        expect(townController.catchUpWithNpc).toHaveBeenCalledWith('town-guide', {
+          interactableID: area.interactableID,
+        });
+        expect(stream.mock).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ['Catch me up', [area]],
+      ['Catch me up on "unknown"', [area]],
+      ['Catch me up on "life"', [area, { ...area, interactableID: 'Other table' }]],
+      ['Catch me up on "life"', []],
+    ] as [string, ActiveConversationAreaInfo[]][])(
+      'Opens the picker without guessing for %s with %j',
+      async (command, areas) => {
+        await openWithConversations(areas);
+        sendMessage(command);
+        expect(
+          await screen.findByText('Choose an active conversation below so I can catch you up.'),
+        ).toBeInTheDocument();
+        expect(townController.catchUpWithNpc).not.toHaveBeenCalled();
+        expect(stream.mock).not.toHaveBeenCalled();
+        if (areas.length) {
+          expect(screen.getByLabelText('Which conversation did you miss?')).toBeInTheDocument();
+        } else {
+          expect(screen.getByText(NO_CONVERSATIONS_MESSAGE)).toBeInTheDocument();
+        }
+      },
+    );
+  });
+
   describe('Structured catch-up display', () => {
     const successfulResponse: CatchUpResponse = {
       status: 'ok',
@@ -575,10 +645,19 @@ describe('NPCChatModal', () => {
     });
 
     it.each<[Exclude<CatchUpResponse['status'], 'ok'>, string]>([
-      ['nothing_missed', 'There are no recorded messages in your missed-message window.'],
-      ['no_active_area', 'That conversation is no longer active. Choose another conversation.'],
+      [
+        'nothing_missed',
+        "You haven't missed any recorded messages. Please wait 12 seconds before requesting another catch-up.",
+      ],
+      [
+        'no_active_area',
+        'That conversation is no longer active. Please wait 12 seconds before choosing another conversation.',
+      ],
       ['rate_limited', 'Please wait 12 seconds before requesting another catch-up.'],
-      ['llm_unavailable', 'The summary service is unavailable. Please try again later.'],
+      [
+        'llm_unavailable',
+        'The summary service is unavailable. Please wait 12 seconds before trying again.',
+      ],
     ])('Displays %s as a normal status bubble without a summary or list', async (status, text) => {
       await requestSummary({
         ...successfulResponse,

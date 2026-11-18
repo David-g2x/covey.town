@@ -22,6 +22,9 @@ import {
 export type CatchUpSource = ConversationAreaListSource & { npcConfig: NpcConfig };
 type ModelReply = { summary: string; bullets: CatchUpBullet[] };
 
+// Error identity limits correction to this validator failure, not provider error messages.
+const missingAuthorAttributionError = new Error('Named author missing from raisedBy');
+
 function hasOnlyKeys(value: unknown, keys: string[]): value is Record<string, unknown> {
   return (
     typeof value === 'object' &&
@@ -65,14 +68,14 @@ export function validateCatchUpReply(raw: string, authors: Set<string>): ModelRe
     texts.add(bullet.text.trim());
     bullet.raisedBy.forEach(author => attributed.add(author));
   });
-  // Match literal names without case sensitivity (including punctuation and Unicode).
+  // Match literal names with exact casing so Will does not match the ordinary word will.
   // Do not attempt to infer people from prose with a capitalized-word heuristic.
   const prose = [value.summary, ...value.bullets.map(bullet => bullet.text)].join(' ');
   authors.forEach(author => {
     const escaped = author.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const named = new RegExp(`(^|[^\\p{L}\\p{N}_])${escaped}($|[^\\p{L}\\p{N}_])`, 'iu');
+    const named = new RegExp(`(^|[^\\p{L}\\p{N}_])${escaped}($|[^\\p{L}\\p{N}_])`, 'u');
     if (named.test(prose) && !attributed.has(author)) {
-      throw new Error('Named author missing from raisedBy');
+      throw missingAuthorAttributionError;
     }
   });
   return value as ModelReply;
@@ -85,6 +88,7 @@ async function collectReply(
   streamReply: StreamReply,
   timeoutMs: number,
 ): Promise<string> {
+  if (timeoutMs <= 0) throw new Error('Catch-up deadline exceeded');
   const abort = new AbortController();
   const startedAt = performance.now();
   let timer: NodeJS.Timeout | undefined;
@@ -123,6 +127,13 @@ async function collectReply(
 export default class CatchUpService {
   private readonly _requests = new WeakMap<CatchUpSource, Map<string, number>>();
 
+  private readonly _clock: () => number;
+
+  /** Monotonic milliseconds used to subtract processing time from response retry metadata. */
+  constructor(clock: () => number = () => performance.now()) {
+    this._clock = clock;
+  }
+
   /**
    * Summarizes the selected area's retained messages in the requesting player's missed window.
    * Empty, inactive and rate-limited requests do not call the LLM.
@@ -144,6 +155,7 @@ export default class CatchUpService {
       timeoutMs = DEFAULT_TIMEOUT_MS,
     }: { now?: number; streamReply?: StreamReply; timeoutMs?: number } = {},
   ): Promise<CatchUpResponse> {
+    const startedAt = this._clock();
     const base: CatchUpResponse = {
       status: 'no_active_area',
       interactableID: request.interactableID,
@@ -155,14 +167,22 @@ export default class CatchUpService {
       if (now - at >= CATCH_UP_COOLDOWN_MS) requests.delete(id);
     });
     const previous = requests.get(playerID);
+    const reservedAt = previous ?? now;
+    const withRetry = (response: CatchUpResponse): CatchUpResponse => ({
+      ...response,
+      retryAfterSec: Math.max(
+        0,
+        Math.ceil(
+          (CATCH_UP_COOLDOWN_MS - (now - reservedAt) - Math.max(0, this._clock() - startedAt)) /
+            MILLISECONDS_PER_SECOND,
+        ),
+      ),
+    });
     if (previous !== undefined) {
-      return {
+      return withRetry({
         ...base,
         status: 'rate_limited',
-        retryAfterSec: Math.ceil(
-          (CATCH_UP_COOLDOWN_MS - (now - previous)) / MILLISECONDS_PER_SECOND,
-        ),
-      };
+      });
     }
     // Reserve synchronously before any await: simultaneous requests share this cooldown.
     // Every authenticated attempt counts, including empty/inactive/error results.
@@ -170,9 +190,9 @@ export default class CatchUpService {
     const area = listActiveConversationAreas(source, npcID).find(
       candidate => candidate.interactableID === request.interactableID,
     );
-    if (!area) return base;
+    if (!area) return withRetry(base);
     const window = source.conversationChatBuffer.getWindow(area.interactableID, playerID, now);
-    if (!window) return base;
+    if (!window) return withRetry(base);
     const version = source.conversationChatBuffer.sessionVersion(area.interactableID);
     const sessionIsCurrent = () =>
       source.conversationChatBuffer.sessionVersion(area.interactableID) === version &&
@@ -186,24 +206,41 @@ export default class CatchUpService {
       windowStart: window.start,
       windowEnd: window.end,
     };
-    if (window.messages.length === 0) return { ...metadata, status: 'nothing_missed' };
+    if (window.messages.length === 0) return withRetry({ ...metadata, status: 'nothing_missed' });
     try {
+      const deadline = performance.now() + Math.min(timeoutMs, DEFAULT_TIMEOUT_MS);
+      const transcript = serializeCatchUpTranscript(area.topic, window);
+      const authors = new Set(window.messages.map(message => message.author));
       const raw = await collectReply(
         buildCatchUpSystemPrompt(source.npcConfig),
-        serializeCatchUpTranscript(area.topic, window),
+        transcript,
         streamReply,
-        Math.min(timeoutMs, DEFAULT_TIMEOUT_MS),
+        deadline - performance.now(),
       );
       // A transcript snapshot is valid only for the session selected before the LLM call.
-      if (!sessionIsCurrent()) return base;
-      const reply = validateCatchUpReply(
-        raw,
-        new Set(window.messages.map(message => message.author)),
-      );
-      return { ...metadata, ...reply, status: 'ok' };
-    } catch {
-      if (!sessionIsCurrent()) return base;
-      return { ...metadata, status: 'llm_unavailable' };
+      if (!sessionIsCurrent()) return withRetry(base);
+      let reply: ModelReply;
+      try {
+        reply = validateCatchUpReply(raw, authors);
+      } catch (err) {
+        if (err !== missingAuthorAttributionError) throw err;
+        // Regenerate from the same transcript; never promote invalid model text to instructions.
+        const corrected = await collectReply(
+          buildCatchUpSystemPrompt(source.npcConfig, true),
+          transcript,
+          streamReply,
+          deadline - performance.now(),
+        );
+        if (!sessionIsCurrent()) return withRetry(base);
+        reply = validateCatchUpReply(corrected, authors);
+      }
+      if (performance.now() >= deadline) throw new Error('Catch-up deadline exceeded');
+      return withRetry({ ...metadata, ...reply, status: 'ok' });
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error('Catch-up failed:', (err as Error).message);
+      if (!sessionIsCurrent()) return withRetry(base);
+      return withRetry({ ...metadata, status: 'llm_unavailable' });
     }
   }
 }

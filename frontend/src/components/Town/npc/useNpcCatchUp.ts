@@ -9,6 +9,19 @@ import { CatchUpOption } from './CatchUpView';
 import { NpcChatStream } from './useNpcChatStream';
 
 export const CONVERSATION_REFRESH_INTERVAL_MS = 3000;
+const MILLISECONDS_PER_SECOND = 1000;
+
+/** Use server retry metadata without duplicating the backend cooldown policy. */
+export function catchUpRetryText(
+  retryAfterSec: number | undefined,
+  action = 'requesting another catch-up',
+): string {
+  if (retryAfterSec !== undefined && retryAfterSec <= 0)
+    return 'You can request another catch-up now.';
+  const duration =
+    retryAfterSec === undefined ? '' : `${retryAfterSec} second${retryAfterSec === 1 ? '' : 's'} `;
+  return `Please wait ${duration}before ${action}.`;
+}
 
 /** topicSetAt identifies the server session; matching topic text alone can reuse an old summary. */
 function sameSession(
@@ -26,19 +39,34 @@ function sameSession(
 export function catchUpResponseText(response: CatchUpResponse): string {
   switch (response.status) {
     case 'ok':
-      return response.summary || 'The guide returned an empty summary. Please try again later.';
+      return (
+        response.summary ||
+        `The guide returned an empty summary. ${catchUpRetryText(
+          response.retryAfterSec,
+          'trying again',
+        )}`
+      );
     case 'nothing_missed':
-      return 'There are no recorded messages in your missed-message window.';
+      return `You haven't missed any recorded messages. ${catchUpRetryText(
+        response.retryAfterSec,
+      )}`;
     case 'no_active_area':
-      return 'That conversation is no longer active. Choose another conversation.';
+      return `That conversation is no longer active. ${catchUpRetryText(
+        response.retryAfterSec,
+        'choosing another conversation',
+      )}`;
     case 'rate_limited':
-      return response.retryAfterSec === undefined
-        ? 'Please wait before requesting another catch-up.'
-        : `Please wait ${response.retryAfterSec} seconds before requesting another catch-up.`;
+      return catchUpRetryText(response.retryAfterSec);
     case 'llm_unavailable':
-      return 'The summary service is unavailable. Please try again later.';
+      return `The summary service is unavailable. ${catchUpRetryText(
+        response.retryAfterSec,
+        'trying again',
+      )}`;
     default:
-      return 'The guide returned an unexpected response. Please try again later.';
+      return `The guide returned an unexpected response. ${catchUpRetryText(
+        response.retryAfterSec,
+        'trying again',
+      )}`;
   }
 }
 
@@ -156,8 +184,19 @@ export default function useNpcCatchUp(
       const question = `Catch me up on "${option.topic}"`;
       const request = town.catchUpWithNpc(npcID, body);
       requests.current.add(request);
+      let retryAfterSec: number | undefined;
+      let receivedAt = 0;
+      const remainingRetry = () =>
+        retryAfterSec === undefined
+          ? undefined
+          : Math.max(
+              0,
+              Math.ceil(retryAfterSec - (performance.now() - receivedAt) / MILLISECONDS_PER_SECOND),
+            );
       try {
         const response = await request;
+        retryAfterSec = response.retryAfterSec;
+        receivedAt = performance.now();
         if (generation.current !== current || !town.npcChatOpen) return;
         if (response.status === 'ok' || response.status === 'nothing_missed') {
           // Recheck the server session after the POST, including changes while it was in transit.
@@ -179,7 +218,10 @@ export default function useNpcCatchUp(
           if (!stillCurrent) {
             addExchange(
               question,
-              'That conversation changed. Please select it again for a fresh summary.',
+              `That conversation changed while the summary was loading. ${catchUpRetryText(
+                remainingRetry(),
+                'requesting a fresh summary',
+              )}`,
             );
             return;
           }
@@ -188,7 +230,7 @@ export default function useNpcCatchUp(
           const reply =
             response.status === 'ok' && response.topic && response.summary
               ? { topic: response.topic, summary: response.summary, bullets: response.bullets }
-              : catchUpResponseText(response);
+              : catchUpResponseText({ ...response, retryAfterSec: remainingRetry() });
           addExchange(question, reply);
           if (response.status === 'no_active_area') {
             setConversations(previous =>
@@ -198,7 +240,10 @@ export default function useNpcCatchUp(
         }
       } catch {
         if (generation.current === current && town.npcChatOpen) {
-          addExchange(question, 'Could not request a summary. Please try again later.');
+          addExchange(
+            question,
+            `Could not request a summary. ${catchUpRetryText(remainingRetry(), 'trying again')}`,
+          );
         }
       } finally {
         requests.current.delete(request);

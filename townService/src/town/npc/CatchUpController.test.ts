@@ -162,6 +162,7 @@ describe('CatchUpController', () => {
           status: 'no_active_area',
           interactableID: body.interactableID,
           bullets: [],
+          retryAfterSec: 30,
         });
         expect(llm).not.toHaveBeenCalled();
         startConversation(body.interactableID, 'Demo');

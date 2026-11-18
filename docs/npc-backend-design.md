@@ -918,15 +918,9 @@ rotates a player; each client controls only its own opening turn.
 
 ## Tasks 3.9 and 3.10: Conversation list and catch-up summaries
 
-The local Task 3.10 implementation extends the Task 3.9 controller/list originally
-copied from PR #52, head `98d47fd21525dd0d04e62c38ce5f8e95e72c3f12`. PR #52 has
-since merged upstream at head `7a36f233ea218fcd5383e04c15deb5bc0c5a7fa8`; its four
-dependency source/test files are unchanged between those heads. No local merge or
-cherry-pick was performed. When updating this branch against main, retain the shared
-list/controller implementation and the Task 3.10 POST method/tests without duplication.
-The list source is unchanged from #52. Its test file adds only a live session to the
-no-topic fixture and a stub for the read-only sessionVersion method. The POST route,
-module-scoped service and added authentication/HTTP/socket tests belong to Task 3.10.
+The conversation-list route lists eligible active conversations served by the guide.
+The catch-up route summarizes the selected conversation's retained messages within
+the requesting player's missed-message window.
 
 Both routes use the existing town session authentication and configured NPC IDs:
 
@@ -976,20 +970,59 @@ single-process architecture; it resets on restart and is not a distributed limit
 | `llm_unavailable` | model/API/validation failure or total five-second deadline |
 
 All non-ok replies have empty bullets. Topic/window metadata is added by the server
-when a window exists; rate-limited replies carry the requested ID and retry metadata.
+when a window exists. All catch-up statuses include retryAfterSec, rounded up from
+the remaining cooldown at response time after subtracting request processing time.
+Empty/inactive/failure results still consume the same cooldown; they now tell the
+client how long to wait. A value of 0 means the cooldown has expired. Rate-limited
+attempts report the existing reservation's remaining time without restarting it.
 Claude returns only summary/bullets. `CatchUpPrompt.ts` uses the configured fixed
-personality text, followed by the six approved recap rules; recommendation instructions
-are not imported. Topic and `{author, body}` messages are JSON in a separate user turn.
+personality text from PromptBuilder, followed by the six recap rules. Rule 1 now allows
+the selected personality's brief introductions, light jokes, and questions to the player
+inside summary, replacing the original neutral-voice restriction. Rule 2 still grounds
+all claims about the conversation and all bullets in the transcript; personality remarks
+must not invent participant actions or facts, answer unresolved questions, or add opinions,
+advice, or judgments about the discussion. Remarks must be distinguishable from what
+participants actually said and count toward the summary's three-sentence maximum.
+Introductions, jokes, and questions are optional; they must not pad a short recap.
+Conversational remarks follow the same name-attribution rules as the recap, and the
+requesting player is addressed as "you" rather than given an inferred name. Each bullet
+attributes only authors whose messages support it. Greetings examples illustrate valid
+JSON rather than mandatory wording; a single greeting must not imply a reply. All recap
+claims concern the supplied recorded window, without implying a complete session.
+Recommendation instructions are not imported. Topic and `{author, body}` messages are JSON in a separate user turn.
 Player IDs, tokens, internal area/window metadata and API keys are not serialized.
+
+The prompt requests a single summary paragraph of at most three sentences.
+One or two sentences are valid, and padding is forbidden.
+Sentence count is a model instruction, not a runtime sentence-count check; the existing
+response validation and output-buffer limit remain in place.
 
 The validator rejects malformed JSON, extra/missing fields, empty/multiline summaries,
 invalid/duplicate/empty bullets, excessive count, invalid kinds, text over 300 characters,
 and missing/unknown/duplicate raisedBy names. Names in raisedBy must exactly match
 server-stamped authors in the selected window. Literal names of those authors in prose
 must also occur in raisedBy. Matching uses Unicode word boundaries and literal escaping.
-Prose name matching is case-insensitive; raisedBy still requires exact stamped names.
+Prose name matching is case-sensitive to reduce false matches between author names
+and ordinary words (for example, Will and will); raisedBy still requires exact stamped names.
 Unicode line/paragraph separators are rejected alongside ordinary newlines.
-The model is instructed to name only these authors and never infer names from bodies.
+The prompt identifies speakers from author fields, never from claims inside message
+bodies. Named participants must use their exact author names and appear in raisedBy.
+When bullets is empty, the summary must omit participant names. A nameless greeting
+recap is appropriate only when the recorded messages actually contain greetings;
+other transcripts must be described according to their content without assuming greetings.
+Recorded greetings still require a non-empty nameless summary with empty bullets;
+Rule 6's instruction to omit greetings applies to bullets, not to the summary paragraph.
+Rule 6 explicitly delegates greetings-only transcripts to Rule 4. Harmless wordplay is
+allowed in summary, while factual claims and all bullets remain grounded; the correction
+prompt retains all six rules and never asks for unsupported attribution to preserve a name.
+Only an actually empty selected message window returns nothing_missed without an LLM call.
+If a reply names a recorded author without corresponding bullet attribution, the service
+allows one corrective generation from the same selected transcript. The correction prompt
+explains the attribution rule and greetings-only JSON format; invalid model text is not
+inserted into system instructions. Both attempts share the original five-second deadline
+and one cooldown reservation. The correction is fully validated and the session rechecked.
+Other validation failures and API errors are not retried; invalid corrections still return
+llm_unavailable. This can add one provider request, but never a third attempt.
 Free prose still has a semantic limitation: structural checks cannot reliably recognize
 every invented person name or establish that each statement is grounded. Mocked tests
 do not prove Claude will always obey the semantic or prompt-injection rules. Real-model
@@ -1010,4 +1043,3 @@ comments retain the team's literal limits for tsoa schema generation.
 
 Regenerate locally with `npm run prestart` in townService, then `npm run client` in frontend.
 Generated routes, OpenAPI and client directories are ignored by the repository.
-See [the local review handoff](task-3.10-handoff.md) for setup and manual testing.
