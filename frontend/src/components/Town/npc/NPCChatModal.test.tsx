@@ -5,12 +5,16 @@ import React from 'react';
 import { TextDecoder as NodeTextDecoder, TextEncoder as NodeTextEncoder } from 'util';
 import ConversationAreaController from '../../../classes/interactable/ConversationAreaController';
 import { FALLBACK_MESSAGE } from '../../../classes/NpcChatClient';
-import PlayerController from '../../../classes/PlayerController';
 import TownController from '../../../classes/TownController';
 import TownControllerContext from '../../../contexts/TownControllerContext';
-import { NpcModel } from '../../../types/CoveyTownSocket';
+import {
+  ActiveConversationAreaInfo,
+  CatchUpResponse,
+  NpcModel,
+} from '../../../types/CoveyTownSocket';
+import { CancelablePromise } from '../../../generated/client/core/CancelablePromise';
 import { NO_CONVERSATIONS_MESSAGE } from './CatchUpView';
-import NPCChatModal, { CATCH_UP_PENDING_MESSAGE, greetingFor } from './NPCChatModal';
+import NPCChatModal, { greetingFor } from './NPCChatModal';
 
 // jsdom does not provide TextDecoder, which browsers do
 Object.assign(global, { TextDecoder: NodeTextDecoder });
@@ -91,6 +95,24 @@ class FakeTownController extends EventEmitter {
   sessionToken = 'token-1';
 
   conversationAreas: ConversationAreaController[] = [];
+
+  listNpcConversations = jest.fn(
+    () => new CancelablePromise<ActiveConversationAreaInfo[]>(resolve => resolve([])),
+  );
+
+  catchUpWithNpc = jest.fn(
+    () =>
+      new CancelablePromise<CatchUpResponse>(resolve =>
+        resolve({
+          status: 'ok',
+          interactableID: 'Foyer Table 1',
+          summary: 'Taylor and Morgan discussed their project.',
+          topic: 'Software Engineering Project',
+          windowStart: 1000,
+          bullets: [],
+        }),
+      ),
+  );
 
   pause = jest.fn();
 
@@ -409,14 +431,22 @@ describe('NPCChatModal', () => {
     });
 
     it('Lists active conversations in the catch-up dropdown', async () => {
-      const table = new ConversationAreaController('Foyer Table 1');
-      table.topic = 'Software Engineering Project';
-      table.occupants = [
-        new PlayerController('p1', 'Taylor', { x: 0, y: 0, rotation: 'front', moving: false }),
-        new PlayerController('p2', 'Morgan', { x: 0, y: 0, rotation: 'front', moving: false }),
-      ];
-      const emptyTable = new ConversationAreaController('Foyer Table 2');
-      townController.conversationAreas = [table, emptyTable];
+      townController.listNpcConversations.mockImplementation(
+        () =>
+          new CancelablePromise(resolve =>
+            resolve([
+              {
+                interactableID: 'Foyer Table 1',
+                areaName: 'Foyer Table 1',
+                topic: 'Software Engineering Project',
+                playerNames: ['Taylor', 'Morgan'],
+                occupantCount: 2,
+                topicSetAt: 1000,
+                messageCount: 3,
+              },
+            ]),
+          ),
+      );
 
       renderModal();
       openChat();
@@ -434,9 +464,231 @@ describe('NPCChatModal', () => {
       fireEvent.change(select, { target: { value: 'Foyer Table 1' } });
       fireEvent.click(catchUp);
 
-      expect(await screen.findByText(CATCH_UP_PENDING_MESSAGE)).toBeInTheDocument();
-      // Summaries need the catch-up route, so the LLM is not asked to make one up
+      expect(
+        await screen.findByText('Taylor and Morgan discussed their project.'),
+      ).toBeInTheDocument();
+      expect(townController.catchUpWithNpc).toHaveBeenCalledWith('town-guide', {
+        interactableID: 'Foyer Table 1',
+      });
+      // The dedicated endpoint supplies the summary, separate from free-form chat.
       expect(stream.mock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Typed catch-up requests', () => {
+    const area: ActiveConversationAreaInfo = {
+      interactableID: 'Foyer Table 1',
+      areaName: 'Foyer Table 1',
+      topic: 'life',
+      topicSetAt: 1000,
+      playerNames: ['Taylor', 'Morgan'],
+      occupantCount: 2,
+      messageCount: 2,
+    };
+
+    async function openWithConversations(areas: ActiveConversationAreaInfo[]) {
+      townController.listNpcConversations.mockImplementation(
+        () => new CancelablePromise(resolve => resolve(areas)),
+      );
+      townController.catchUpWithNpc.mockImplementation(
+        () =>
+          new CancelablePromise(resolve =>
+            resolve({
+              status: 'ok',
+              interactableID: area.interactableID,
+              topic: area.topic,
+              windowStart: area.topicSetAt,
+              summary: 'The participants greeted each other.',
+              bullets: [],
+            }),
+          ),
+      );
+      renderModal();
+      openChat();
+      await act(async () => {});
+    }
+
+    it.each(['Catch me up on "life"', 'catch me up on LIFE', 'Please catch up on “life”'])(
+      'Uses the dedicated catch-up endpoint for %s',
+      async command => {
+        await openWithConversations([area]);
+        sendMessage(command);
+        expect(await screen.findByText('The participants greeted each other.')).toBeInTheDocument();
+        expect(townController.catchUpWithNpc).toHaveBeenCalledWith('town-guide', {
+          interactableID: area.interactableID,
+        });
+        expect(stream.mock).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      ['Catch me up', [area]],
+      ['Catch me up on "unknown"', [area]],
+      ['Catch me up on "life"', [area, { ...area, interactableID: 'Other table' }]],
+      ['Catch me up on "life"', []],
+    ] as [string, ActiveConversationAreaInfo[]][])(
+      'Opens the picker without guessing for %s with %j',
+      async (command, areas) => {
+        await openWithConversations(areas);
+        sendMessage(command);
+        expect(
+          await screen.findByText('Choose an active conversation below so I can catch you up.'),
+        ).toBeInTheDocument();
+        expect(townController.catchUpWithNpc).not.toHaveBeenCalled();
+        expect(stream.mock).not.toHaveBeenCalled();
+        if (areas.length) {
+          expect(screen.getByLabelText('Which conversation did you miss?')).toBeInTheDocument();
+        } else {
+          expect(screen.getByText(NO_CONVERSATIONS_MESSAGE)).toBeInTheDocument();
+        }
+      },
+    );
+  });
+
+  describe('Structured catch-up display', () => {
+    const successfulResponse: CatchUpResponse = {
+      status: 'ok',
+      interactableID: 'Foyer Table 1',
+      topic: 'Demo plan',
+      windowStart: 1000,
+      summary: 'Taylor suggested a small demo. Morgan agreed on Thursday and asked about tests.',
+      bullets: [
+        { kind: 'point', text: 'Keep the demo small.', raisedBy: ['Taylor'] },
+        { kind: 'decision', text: 'Demo on Thursday.', raisedBy: ['Taylor', 'Morgan'] },
+        { kind: 'question', text: 'Which tests should we show?', raisedBy: ['Morgan'] },
+      ],
+    };
+
+    /** Exercises the picker and real feed state using only mocked REST responses. */
+    async function requestSummary(response: CatchUpResponse) {
+      townController.listNpcConversations.mockImplementation(
+        () =>
+          new CancelablePromise(resolve =>
+            resolve([
+              {
+                interactableID: response.interactableID,
+                areaName: 'Foyer Table 1',
+                topic: response.topic ?? 'Demo plan',
+                topicSetAt: response.windowStart ?? 1000,
+                playerNames: ['Taylor', 'Morgan'],
+                occupantCount: 2,
+                messageCount: 3,
+              },
+            ]),
+          ),
+      );
+      townController.catchUpWithNpc.mockImplementation(
+        () => new CancelablePromise(resolve => resolve(response)),
+      );
+      renderModal();
+      openChat();
+      fireEvent.click(await screen.findByRole('button', { name: 'Catch Up on a Conversation' }));
+      fireEvent.change(await screen.findByLabelText('Which conversation did you miss?'), {
+        target: { value: response.interactableID },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Catch me up' }));
+    }
+
+    it('Shows the topic, paragraph, and three distinct labeled, attributed bullets without padding', async () => {
+      await requestSummary(successfulResponse);
+      const summary = await screen.findByTestId('npc-catch-up-summary');
+      expect(
+        within(summary).getByRole('heading', { name: 'Demo plan', level: 3 }),
+      ).toBeInTheDocument();
+      expect(within(summary).getByText(successfulResponse.summary as string).tagName).toBe('P');
+      const list = within(summary).getByRole('list', { name: 'Conversation highlights' });
+      const items = within(list).getAllByRole('listitem');
+      expect(items).toHaveLength(3);
+      ['Point:', 'Decision:', 'Question:'].forEach((label, index) => {
+        expect(within(items[index]).getByText(label)).toBeInTheDocument();
+        expect(
+          within(items[index]).getByText(successfulResponse.bullets[index].text),
+        ).toBeInTheDocument();
+        expect(
+          within(items[index]).getByText(
+            `Raised by: ${successfulResponse.bullets[index].raisedBy.join(', ')}`,
+          ),
+        ).toBeInTheDocument();
+      });
+      expect(townController.catchUpWithNpc).toHaveBeenCalledTimes(1);
+      expect(stream.mock).not.toHaveBeenCalled();
+    });
+
+    it('Displays the paragraph without an empty list when the successful response has no bullets', async () => {
+      await requestSummary({
+        ...successfulResponse,
+        summary: 'Only greetings were recorded.',
+        bullets: [],
+      });
+      const summary = await screen.findByTestId('npc-catch-up-summary');
+      expect(within(summary).getByText('Only greetings were recorded.')).toBeInTheDocument();
+      expect(within(summary).queryByRole('list')).not.toBeInTheDocument();
+    });
+
+    it('Renders model-controlled fields as plain text, including HTML-looking content', async () => {
+      const response: CatchUpResponse = {
+        ...successfulResponse,
+        topic: '<img src=x>',
+        summary: '<script>model text</script>',
+        bullets: [
+          { kind: 'point', text: '<em>Keep this literal</em>', raisedBy: ['<b>Taylor</b>'] },
+        ],
+      };
+      await requestSummary(response);
+      const summary = await screen.findByTestId('npc-catch-up-summary');
+      expect(within(summary).getByRole('heading', { name: '<img src=x>' })).toBeInTheDocument();
+      expect(within(summary).getByText('<script>model text</script>')).toBeInTheDocument();
+      expect(within(summary).getByText('<em>Keep this literal</em>')).toBeInTheDocument();
+      expect(within(summary).getByText('Raised by: <b>Taylor</b>')).toBeInTheDocument();
+      expect(summary.querySelector('img, script, em, b')).toBeNull();
+      expect(within(summary).getAllByRole('listitem')).toHaveLength(1);
+    });
+
+    it.each<[Exclude<CatchUpResponse['status'], 'ok'>, string]>([
+      [
+        'nothing_missed',
+        "You haven't missed any recorded messages. Please wait 12 seconds before requesting another catch-up.",
+      ],
+      [
+        'no_active_area',
+        'That conversation is no longer active. Please wait 12 seconds before choosing another conversation.',
+      ],
+      ['rate_limited', 'Please wait 12 seconds before requesting another catch-up.'],
+      [
+        'llm_unavailable',
+        'The summary service is unavailable. Please wait 12 seconds before trying again.',
+      ],
+    ])('Displays %s as a normal status bubble without a summary or list', async (status, text) => {
+      await requestSummary({
+        ...successfulResponse,
+        status,
+        summary: undefined,
+        bullets: [],
+        retryAfterSec: 12,
+      });
+      expect(await screen.findByText(text)).toBeInTheDocument();
+      expect(screen.queryByTestId('npc-catch-up-summary')).not.toBeInTheDocument();
+      expect(
+        screen.queryByRole('list', { name: 'Conversation highlights' }),
+      ).not.toBeInTheDocument();
+      expect(townController.catchUpWithNpc).toHaveBeenCalledTimes(1);
+    });
+
+    it('Keeps ordinary chat normal and excludes the structured catch-up from future LLM history', async () => {
+      await requestSummary(successfulResponse);
+      await screen.findByTestId('npc-catch-up-summary');
+      sendMessage('What next?');
+      await waitFor(() => expect(stream.requests).toHaveLength(1));
+      expect(stream.requests[0].body).toEqual({
+        townID: 'town-1',
+        messages: [{ role: 'user', content: 'What next?' }],
+      });
+      await stream.push(sse('token', { token: 'You can join a conversation.' }) + sse('done', {}));
+      expect(await screen.findByText('You can join a conversation.')).toBeInTheDocument();
+      const bubbles = npcBubbles();
+      const ordinaryReply = bubbles[bubbles.length - 1];
+      expect(within(ordinaryReply).queryByRole('heading')).not.toBeInTheDocument();
+      expect(within(ordinaryReply).queryByRole('list')).not.toBeInTheDocument();
     });
   });
 });

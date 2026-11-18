@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { CatchUpResponse } from '../../../types/CoveyTownSocket';
 import {
   FALLBACK_MESSAGE,
   MAX_MESSAGE_LENGTH,
@@ -8,6 +9,9 @@ import {
   streamNpcReply,
 } from '../../../classes/NpcChatClient';
 
+/** Successful catch-up fields displayed together without flattening the bullets into prose. */
+export type NpcCatchUpSummary = Required<Pick<CatchUpResponse, 'topic' | 'summary' | 'bullets'>>;
+
 /** One bubble in the NPC chat feed */
 export type NpcChatFeedMessage = NpcChatMessage & {
   id: number;
@@ -15,6 +19,8 @@ export type NpcChatFeedMessage = NpcChatMessage & {
   streaming?: boolean;
   /** This reply failed, and content holds the fallback message shown instead */
   error?: boolean;
+  /** Structured catch-up content, displayed only for a successful summary. */
+  catchUp?: NpcCatchUpSummary;
   /**
    * Not sent back to the LLM as conversation history: failed or empty replies, and bubbles the
    * chat window made up locally rather than getting from the LLM
@@ -28,8 +34,8 @@ export type NpcChatStream = {
   isStreaming: boolean;
   /** Sends a player message and streams the NPC's reply into the feed. Ignored while streaming */
   send: (text: string) => void;
-  /** Adds a player bubble and an NPC bubble without asking the LLM */
-  addLocalExchange: (playerText: string, npcText: string) => void;
+  /** Adds text or a structured catch-up reply without sending it back as LLM chat history. */
+  addLocalExchange: (playerText: string, reply: string | NpcCatchUpSummary) => void;
   /** Cancels any reply in flight and empties the feed */
   reset: () => void;
 };
@@ -138,11 +144,17 @@ export default function useNpcChatStream(
   );
 
   const addLocalExchange = useCallback(
-    (playerText: string, npcText: string) => {
+    (playerText: string, reply: string | NpcCatchUpSummary) => {
       update(prev => [
         ...prev,
         { id: nextID.current++, role: 'user', content: playerText, local: true },
-        { id: nextID.current++, role: 'assistant', content: npcText, local: true },
+        {
+          id: nextID.current++,
+          role: 'assistant',
+          local: true,
+          content: typeof reply === 'string' ? reply : reply.summary,
+          catchUp: typeof reply === 'string' ? undefined : reply,
+        },
       ]);
     },
     [update],

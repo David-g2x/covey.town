@@ -1,9 +1,15 @@
 import { mockDeep } from 'jest-mock-extended';
 import { nanoid } from 'nanoid';
+import axios from 'axios';
+import Express from 'express';
+import { AddressInfo } from 'net';
+import { RegisterRoutes } from '../../../generated/routes';
+import errorHandler from '../../lib/errorHandler';
+import * as claudeClient from '../../llm/ClaudeClient';
 import InvalidParametersError from '../../lib/InvalidParametersError';
 import Player from '../../lib/Player';
 import TownsStore from '../../lib/TownsStore';
-import { extractSessionToken, MockedPlayer, mockPlayer } from '../../TestUtils';
+import { extractSessionToken, getEventListener, MockedPlayer, mockPlayer } from '../../TestUtils';
 import { TownEmitter } from '../../types/CoveyTownSocket';
 import Town from '../Town';
 import { TownsController } from '../TownsController';
@@ -54,7 +60,141 @@ describe('CatchUpController', () => {
     controller = new CatchUpController();
   });
   afterEach(() => {
+    town.disconnectAllPlayers();
     jest.restoreAllMocks();
+  });
+
+  describe('catchUp', () => {
+    const body = { interactableID: 'Foyer Table 1' };
+    it.each(['town', 'token', 'npc', 'other-town'])(
+      'Rejects an invalid %s without calling Claude',
+      async invalid => {
+        const llm = jest.spyOn(claudeClient, 'streamClaudeReply');
+        let token = sessionToken;
+        if (invalid === 'other-town') {
+          const otherTown = await TownsStore.getInstance().createTown('Other', false);
+          token = extractSessionToken(await joinTown(otherTown));
+          otherTown.disconnectAllPlayers();
+        }
+        await expect(
+          controller.catchUp(
+            invalid === 'town' ? 'missing' : town.townID,
+            invalid === 'npc' ? 'missing' : TOWN_GUIDE_NPC_ID,
+            invalid === 'token' ? 'bad-token' : token,
+            body,
+          ),
+        ).rejects.toThrow(InvalidParametersError);
+        expect(llm).not.toHaveBeenCalled();
+      },
+    );
+
+    it('Authenticates outside-area requests, uses server-stamped chat, and shares cooldown across controllers', async () => {
+      startConversation(body.interactableID, 'Demo');
+      clock += 1000;
+      // Exercise the real socket handler: client author/date fields must not be trusted.
+      getEventListener(
+        joined.socket,
+        'chatMessage',
+      )({
+        interactableID: body.interactableID,
+        author: 'Spoofed',
+        body: 'Maybe a demo?',
+        sid: 'fake',
+        dateCreated: new Date(0),
+      });
+      const outsider = await joinTown(town);
+      const outsiderToken = extractSessionToken(outsider);
+      const llm = jest
+        .spyOn(claudeClient, 'streamClaudeReply')
+        .mockImplementation(async function* reply() {
+          yield JSON.stringify({
+            summary: `${player.userName} suggested a demo.`,
+            bullets: [
+              {
+                kind: 'point',
+                text: 'A demo was suggested.',
+                raisedBy: [player.userName],
+              },
+            ],
+          });
+        });
+      const response = await controller.catchUp(
+        town.townID,
+        TOWN_GUIDE_NPC_ID,
+        outsiderToken,
+        body,
+      );
+      expect(response).toMatchObject({ status: 'ok', windowStart: TOPIC_SET_AT, windowEnd: clock });
+      const transcript = JSON.parse(llm.mock.calls[0][1][0].content);
+      expect(transcript.messages).toEqual([{ author: player.userName, body: 'Maybe a demo?' }]);
+      expect(
+        await new CatchUpController().catchUp(town.townID, TOWN_GUIDE_NPC_ID, outsiderToken, body),
+      ).toMatchObject({ status: 'rate_limited', retryAfterSec: 30, bullets: [] });
+      expect(llm).toHaveBeenCalledTimes(1);
+    });
+
+    it('Serves the generated HTTP route and validates authentication and request structure', async () => {
+      const app = Express();
+      app.use(Express.json());
+      RegisterRoutes(app);
+      app.use(errorHandler);
+      const server = app.listen(0, '127.0.0.1');
+      await new Promise<void>(resolve => {
+        server.once('listening', resolve);
+      });
+      const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/towns/${
+        town.townID
+      }/npcs/${TOWN_GUIDE_NPC_ID}/catchUp`;
+      const llm = jest.spyOn(claudeClient, 'streamClaudeReply');
+      try {
+        const post = (data: unknown, token?: string) =>
+          axios.post(url, data, {
+            headers: token ? { 'X-Session-Token': token } : {},
+            validateStatus: () => true,
+          });
+        expect((await post(body)).status).toBe(422);
+        expect((await post(body, 'bad-token')).status).toBe(400);
+        expect((await post({}, sessionToken)).status).toBe(422);
+        expect((await post({ ...body, playerID: 'forged' }, sessionToken)).status).toBe(422);
+        const response = await post(body, sessionToken);
+        expect(response.status).toBe(200);
+        expect(response.data).toEqual({
+          status: 'no_active_area',
+          interactableID: body.interactableID,
+          bullets: [],
+          retryAfterSec: 30,
+        });
+        expect(llm).not.toHaveBeenCalled();
+        startConversation(body.interactableID, 'Demo');
+        town.captureStampedMessage(body.interactableID, {
+          author: player.userName,
+          playerID: player.id,
+          body: 'Maybe a demo?',
+          timestamp: clock,
+        });
+        const outsider = await joinTown(town);
+        llm.mockImplementation(async function* reply() {
+          yield JSON.stringify({
+            summary: `${player.userName} suggested a demo.`,
+            bullets: [
+              { kind: 'point', text: 'A demo was suggested.', raisedBy: [player.userName] },
+            ],
+          });
+        });
+        const success = await post(body, extractSessionToken(outsider));
+        expect(success.status).toBe(200);
+        expect(success.data).toMatchObject({
+          status: 'ok',
+          summary: `${player.userName} suggested a demo.`,
+          windowStart: TOPIC_SET_AT,
+        });
+        expect(llm).toHaveBeenCalledTimes(1);
+      } finally {
+        await new Promise<void>((resolve, reject) => {
+          server.close(error => (error ? reject(error) : resolve()));
+        });
+      }
+    });
   });
 
   describe('listConversationAreas', () => {

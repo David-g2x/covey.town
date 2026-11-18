@@ -260,7 +260,7 @@ All of the earlier findings were confirmed:
 | --- | --- |
 | "Catch Up on a Conversation" list: `"<topic> · <playerNames>"`, e.g. "Software Engineering Project · Taylor & Morgan" | `ActiveConversationAreaInfo.topic`, `.playerNames` |
 | One paragraph naming who said what: "Catch-up — Software Engineering Project: Taylor and Morgan discussed their project. They agreed to keep the demo simple…" | `CatchUpResponse.topic` + `.summary` |
-| *(not shown in the UI)* | `CatchUpResponse.bullets`: up to 5 `CatchUpBullet`s with `raisedBy`, so attribution can be tested (Story 3) |
+| Structured highlights below the summary, labeled Point, Decision or Question with author names | `CatchUpResponse.bullets`: up to 5 `CatchUpBullet`s with `raisedBy`, also used to test attribution (Story 3) |
 | "There are no current conversations yet." | an empty `ActiveConversationAreaInfo[]` |
 
 **Team decision:** the response includes **both** the `summary` paragraph (for the UI)
@@ -915,3 +915,131 @@ Closing, walking away, or disconnecting hands off to the earliest remaining join
 (Set insertion order). Only the last departure resumes the existing patrol progress.
 Unchanged facing/state produces no additional npcUpdated broadcast. No server event
 rotates a player; each client controls only its own opening turn.
+
+## Tasks 3.9 and 3.10: Conversation list and catch-up summaries
+
+The conversation-list route lists eligible active conversations served by the guide.
+The catch-up route summarizes the selected conversation's retained messages within
+the requesting player's missed-message window.
+
+Both routes use the existing town session authentication and configured NPC IDs:
+
+```text
+GET  /towns/{townID}/npcs/{npcID}/conversationAreas
+POST /towns/{townID}/npcs/{npcID}/catchUp   { "interactableID": "Foyer Table 1" }
+Header: X-Session-Token
+```
+
+Invalid town/token/NPC returns 400; malformed bodies or missing headers return 422
+through generated tsoa validation. The list includes only conversation areas with a
+topic, occupants, and a live buffer session, served by the requested guide. It sorts
+by occupant count descending, then name. Configured exclusions still apply. The
+guide currently serves the whole town; the list is not restricted to its spawn zone.
+`messageCount` is retained history, at most 500 messages, not the full session or a
+particular player's missed count.
+
+Range: PR #52 explicitly omitted an additional REST range check. Tasks 3.7/3.4 now
+enforce proximity when opening/maintaining NPC chat and handle walk-away closure.
+The catch-up routes preserve that interaction behavior and existing recommendation
+route authentication; they do not introduce the extra range check from Task 1.7's
+older proposal. Authenticated direct REST callers may request from outside NPC range.
+
+`CatchUpService` selects the eligible area and calls `ConversationChatBuffer.getWindow`.
+Start is topicSetAt, end is min(latest current entry, now), clamped to start by the
+buffer. Outside-area requests end at now. Both boundaries are inclusive. Re-entry
+replaces the entry time, and can re-summarize messages already seen. Only retained
+recorded text is available; neither audio nor a complete session is implied.
+
+After the LLM finishes, the service rechecks eligibility, topic and the buffer's
+server-only sessionVersion. A replaced/ended session returns no_active_area without
+the old summary. Versions distinguish even sessions restarted at the same millisecond
+with the same topic; getWindow's selection and boundary behavior are unchanged.
+
+The controller shares one service instance across requests. Its weak town keys and
+per-player timestamps scope cooldown to a town/player, across NPCs. Every authenticated
+attempt reserves 30 seconds synchronously, including inactive, empty, and failed attempts.
+Expired entries are pruned on requests. This is in-memory state for the repository's
+single-process architecture; it resets on restart and is not a distributed limiter.
+
+| Status | Behavior |
+| --- | --- |
+| `ok` | one summary paragraph and at most five distinct attributed bullets |
+| `nothing_missed` | empty selected window, no LLM call |
+| `no_active_area` | selected area is not eligible, no LLM call |
+| `rate_limited` | rounded-up `retryAfterSec`, no LLM call |
+| `llm_unavailable` | model/API/validation failure or total five-second deadline |
+
+All non-ok replies have empty bullets. Topic/window metadata is added by the server
+when a window exists. All catch-up statuses include retryAfterSec, rounded up from
+the remaining cooldown at response time after subtracting request processing time.
+Empty/inactive/failure results still consume the same cooldown; they now tell the
+client how long to wait. A value of 0 means the cooldown has expired. Rate-limited
+attempts report the existing reservation's remaining time without restarting it.
+Claude returns only summary/bullets. `CatchUpPrompt.ts` uses the configured fixed
+personality text from PromptBuilder, followed by the six recap rules. Rule 1 now allows
+the selected personality's brief introductions, light jokes, and questions to the player
+inside summary, replacing the original neutral-voice restriction. Rule 2 still grounds
+all claims about the conversation and all bullets in the transcript; personality remarks
+must not invent participant actions or facts, answer unresolved questions, or add opinions,
+advice, or judgments about the discussion. Remarks must be distinguishable from what
+participants actually said and count toward the summary's three-sentence maximum.
+Introductions, jokes, and questions are optional; they must not pad a short recap.
+Conversational remarks follow the same name-attribution rules as the recap, and the
+requesting player is addressed as "you" rather than given an inferred name. Each bullet
+attributes only authors whose messages support it. Greetings examples illustrate valid
+JSON rather than mandatory wording; a single greeting must not imply a reply. All recap
+claims concern the supplied recorded window, without implying a complete session.
+Recommendation instructions are not imported. Topic and `{author, body}` messages are JSON in a separate user turn.
+Player IDs, tokens, internal area/window metadata and API keys are not serialized.
+
+The prompt requests a single summary paragraph of at most three sentences.
+One or two sentences are valid, and padding is forbidden.
+Sentence count is a model instruction, not a runtime sentence-count check; the existing
+response validation and output-buffer limit remain in place.
+
+The validator rejects malformed JSON, extra/missing fields, empty/multiline summaries,
+invalid/duplicate/empty bullets, excessive count, invalid kinds, text over 300 characters,
+and missing/unknown/duplicate raisedBy names. Names in raisedBy must exactly match
+server-stamped authors in the selected window. Literal names of those authors in prose
+must also occur in raisedBy. Matching uses Unicode word boundaries and literal escaping.
+Prose name matching is case-sensitive to reduce false matches between author names
+and ordinary words (for example, Will and will); raisedBy still requires exact stamped names.
+Unicode line/paragraph separators are rejected alongside ordinary newlines.
+The prompt identifies speakers from author fields, never from claims inside message
+bodies. Named participants must use their exact author names and appear in raisedBy.
+When bullets is empty, the summary must omit participant names. A nameless greeting
+recap is appropriate only when the recorded messages actually contain greetings;
+other transcripts must be described according to their content without assuming greetings.
+Recorded greetings still require a non-empty nameless summary with empty bullets;
+Rule 6's instruction to omit greetings applies to bullets, not to the summary paragraph.
+Rule 6 explicitly delegates greetings-only transcripts to Rule 4. Harmless wordplay is
+allowed in summary, while factual claims and all bullets remain grounded; the correction
+prompt retains all six rules and never asks for unsupported attribution to preserve a name.
+Only an actually empty selected message window returns nothing_missed without an LLM call.
+If a reply names a recorded author without corresponding bullet attribution, the service
+allows one corrective generation from the same selected transcript. The correction prompt
+explains the attribution rule and greetings-only JSON format; invalid model text is not
+inserted into system instructions. Both attempts share the original five-second deadline
+and one cooldown reservation. The correction is fully validated and the session rechecked.
+Other validation failures and API errors are not retried; invalid corrections still return
+llm_unavailable. This can add one provider request, but never a third attempt.
+Free prose still has a semantic limitation: structural checks cannot reliably recognize
+every invented person name or establish that each statement is grounded. Mocked tests
+do not prove Claude will always obey the semantic or prompt-injection rules. Real-model
+evaluation of grounding, unfamiliar names, disagreements and corrections remains needed.
+
+The collector races the entire stream against a five-second timer and aborts the provider;
+the deadline does not restart on chunks and can return even if an injected stream ignores
+abort. It also limits collected output to 16,000 characters. The existing Claude client
+and its `ANTHROPIC_API_KEY` environment variable are reused without changing recommendations.
+
+The timer is supplemented by monotonic elapsed-time checks so delayed timer callbacks
+cannot accept a reply already past the deadline. Injected test deadlines can be shorter,
+but cannot extend the production maximum. CatchUpLimits.ts owns the 30-second cooldown,
+five-bullet/300-character limits, allowed kinds, time conversion and response-buffer cap.
+Prompt limits interpolate these constants and the existing MAX_MESSAGES_PER_AREA; the
+existing DEFAULT_TIMEOUT_MS supplies the five-second duration. Shared declaration
+comments retain the team's literal limits for tsoa schema generation.
+
+Regenerate locally with `npm run prestart` in townService, then `npm run client` in frontend.
+Generated routes, OpenAPI and client directories are ignored by the repository.

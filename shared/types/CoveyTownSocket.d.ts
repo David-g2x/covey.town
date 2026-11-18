@@ -253,14 +253,14 @@ export interface ActiveConversationAreaInfo {
   playerNames: string[];
   /** When the current topic was set, in epoch milliseconds */
   topicSetAt: number;
-  /** Number of chat messages in the area since topicSetAt */
+  /** Number of retained messages in the session (at most 500, not necessarily the whole session) */
   messageCount: number;
 }
 
 /**
  * Body of a catch-up request: summarise this conversation area's text chat.
  *
- * Planned routes (not yet added); both require X-Session-Token:
+ * Both routes require X-Session-Token:
  * - GET  /towns/{townID}/npcs/{npcID}/conversationAreas -> ActiveConversationAreaInfo[]
  * - POST /towns/{townID}/npcs/{npcID}/catchUp, body CatchUpRequest -> CatchUpResponse
  */
@@ -316,7 +316,7 @@ export interface CatchUpResponse {
   windowStart?: number;
   /** End of the summarised window (epoch ms): the earlier of the player's entry time or now */
   windowEnd?: number;
-  /** Seconds until the player may ask again; set when status is 'rate_limited' */
+  /** Remaining cooldown at response time, rounded up to seconds; may be set for any status. 0 permits another request. */
   retryAfterSec?: number;
 }
 

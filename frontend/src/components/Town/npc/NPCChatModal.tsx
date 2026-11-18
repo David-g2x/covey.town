@@ -1,11 +1,22 @@
-import { Box, Button, Flex, IconButton, Input, Stack, Text } from '@chakra-ui/react';
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Box,
+  Button,
+  Flex,
+  Heading,
+  IconButton,
+  Input,
+  ListItem,
+  Stack,
+  Text,
+  UnorderedList,
+} from '@chakra-ui/react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { MAX_MESSAGE_LENGTH, NpcChatOptions } from '../../../classes/NpcChatClient';
-import { useActiveConversationAreas } from '../../../classes/TownController';
 import { useNpc, useNpcChatOpen } from '../../../hooks/useNpc';
 import useTownController from '../../../hooks/useTownController';
-import { CatchUpRequest, NpcModel, RecommendationRequest } from '../../../types/CoveyTownSocket';
-import CatchUpView, { CatchUpOption } from './CatchUpView';
+import { CatchUpBullet, NpcModel, RecommendationRequest } from '../../../types/CoveyTownSocket';
+import CatchUpView from './CatchUpView';
+import useNpcCatchUp from './useNpcCatchUp';
 import FindActivityView from './FindActivityView';
 import { NpcModelSprite, personalityLabels } from './npcDisplay';
 import useNpcChatStream, { NpcChatFeedMessage } from './useNpcChatStream';
@@ -20,9 +31,6 @@ const pickerTitles: Record<Exclude<NpcChatView, 'chat'>, string> = {
   'activity': 'Find an Activity',
   'catch-up': 'Catch Up on a Conversation',
 };
-
-export const CATCH_UP_PENDING_MESSAGE =
-  "I can't summarize conversations just yet, but I will soon. Check back later!";
 
 export function greetingFor(npc: Pick<NpcModel, 'name'>, townName: string): string {
   return (
@@ -47,6 +55,19 @@ function isTextField(element: EventTarget | null): boolean {
   );
 }
 
+const bulletLabels: Record<CatchUpBullet['kind'], string> = {
+  point: 'Point',
+  decision: 'Decision',
+  question: 'Question',
+};
+
+/** Recognizes explicit catch-up commands without sending them to free-form NPC chat. */
+function catchUpTopic(text: string): string | undefined {
+  const match = /^(?:please\s+)?catch\s+(?:me\s+)?up(?:\s+on\s+(.+?))?[.!?]?$/i.exec(text.trim());
+  if (!match) return undefined;
+  return (match[1] ?? '').trim().replace(/^["“'](.*)["”']$/, '$1');
+}
+
 function ChatBubble({ message }: { message: NpcChatFeedMessage }): JSX.Element {
   const fromPlayer = message.role === 'user';
   return (
@@ -60,8 +81,37 @@ function ChatBubble({ message }: { message: NpcChatFeedMessage }): JSX.Element {
       bg={fromPlayer ? 'blue.500' : 'gray.100'}
       color={fromPlayer ? 'white' : 'gray.800'}
       whiteSpace='pre-wrap'
+      overflowWrap='anywhere'
       aria-busy={message.streaming || undefined}>
-      {message.content}
+      {message.catchUp ? (
+        <Stack spacing={3} data-testid='npc-catch-up-summary'>
+          <Heading as='h3' size='sm'>
+            {message.catchUp.topic}
+          </Heading>
+          <Text as='p'>{message.catchUp.summary}</Text>
+          {message.catchUp.bullets.length > 0 && (
+            <UnorderedList
+              spacing={3}
+              pl={1}
+              marginInlineStart={4}
+              aria-label='Conversation highlights'>
+              {message.catchUp.bullets.map(bullet => (
+                <ListItem key={`${bullet.kind}:${bullet.text}`}>
+                  <Text as='span' fontWeight='semibold'>
+                    {bulletLabels[bullet.kind]}:{' '}
+                  </Text>
+                  <Text as='span'>{bullet.text}</Text>
+                  <Text fontSize='xs' color='gray.600' mt={1}>
+                    Raised by: {bullet.raisedBy.join(', ')}
+                  </Text>
+                </ListItem>
+              ))}
+            </UnorderedList>
+          )}
+        </Stack>
+      ) : (
+        message.content
+      )}
       {message.streaming && (
         <Box
           as='span'
@@ -105,13 +155,14 @@ export default function NPCChatModal({
   const townController = useTownController();
   const npc = useNpc();
   const isOpen = useNpcChatOpen() && npc !== undefined;
-  const conversationAreas = useActiveConversationAreas();
   const { messages, isStreaming, send, addLocalExchange, reset } = useNpcChatStream(
     townController,
     streamOptions,
   );
   const [view, setView] = useState<NpcChatView>('chat');
   const [draft, setDraft] = useState('');
+  const catchUp = useNpcCatchUp(townController, npc?.id, isOpen, addLocalExchange);
+  const busy = isStreaming || catchUp.pending;
   // The panel's own scroll area; scrolled directly so the page around the map never moves
   const feedScrollRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -176,8 +227,28 @@ export default function NPCChatModal({
 
   const sendDraft = (event: React.FormEvent) => {
     event.preventDefault();
-    if (draft.trim() && !isStreaming) {
-      send(draft);
+    if (draft.trim() && !busy) {
+      const topic = catchUpTopic(draft);
+      if (topic !== undefined) {
+        const matches = catchUp.conversations.filter(
+          area => area.topic.trim().toLowerCase() === topic.toLowerCase(),
+        );
+        if (matches.length === 1 && !catchUp.loadingList && !catchUp.listError) {
+          const area = matches[0];
+          setView('chat');
+          void catchUp.requestCatchUp({ interactableID: area.interactableID }, area);
+        } else {
+          setView('catch-up');
+          addLocalExchange(
+            draft.trim(),
+            catchUp.loadingList
+              ? 'Loading conversations. Choose one below when the list is ready.'
+              : 'Choose an active conversation below so I can catch you up.',
+          );
+        }
+      } else {
+        send(draft);
+      }
       setDraft('');
     }
   };
@@ -187,26 +258,6 @@ export default function NPCChatModal({
     setView('chat');
     send(recommendationPrompt(request));
   };
-
-  const requestCatchUp = (_request: CatchUpRequest, option: CatchUpOption) => {
-    // TODO(Task 3.10): call POST /towns/{townID}/npcs/{npcID}/catchUp. The LLM route has no chat
-    // history, so asking it here would only make up a summary.
-    setView('chat');
-    addLocalExchange(`Catch me up on "${option.topic}"`, CATCH_UP_PENDING_MESSAGE);
-  };
-
-  //TODO: refresh the catch-up list when topics or occupants change (it only refreshes when areas are added or removed)
-  const catchUpOptions: CatchUpOption[] = useMemo(
-    () =>
-      conversationAreas
-        .filter(area => area.isActive() && area.topic !== undefined)
-        .map(area => ({
-          interactableID: area.id,
-          topic: area.topic as string,
-          playerNames: area.occupants.map(player => player.userName),
-        })),
-    [conversationAreas],
-  );
 
   if (!npc || !isOpen) {
     return <></>;
@@ -288,6 +339,7 @@ export default function NPCChatModal({
           {messages.map(message => (
             <ChatBubble key={message.id} message={message} />
           ))}
+          {catchUp.pending && <Text role='status'>Summarizing conversation...</Text>}
         </Stack>
       </Box>
 
@@ -310,7 +362,7 @@ export default function NPCChatModal({
                 aria-label='Send'
                 icon={<span>➤</span>}
                 colorScheme='blue'
-                isDisabled={isStreaming || !draft.trim()}
+                isDisabled={busy || !draft.trim()}
               />
             </Flex>
           </form>
@@ -323,13 +375,23 @@ export default function NPCChatModal({
               </Button>
             </Flex>
             {view === 'activity' ? (
-              <FindActivityView onSubmit={requestRecommendation} disabled={isStreaming} />
+              <FindActivityView onSubmit={requestRecommendation} disabled={busy} />
             ) : (
-              <CatchUpView
-                conversations={catchUpOptions}
-                onSubmit={requestCatchUp}
-                disabled={isStreaming}
-              />
+              <>
+                {catchUp.listError && <Text role='alert'>{catchUp.listError}</Text>}
+                {catchUp.loadingList && catchUp.conversations.length === 0 ? (
+                  <Text role='status'>Loading conversations...</Text>
+                ) : (
+                  <CatchUpView
+                    conversations={catchUp.conversations}
+                    onSubmit={(request, option) => {
+                      setView('chat');
+                      void catchUp.requestCatchUp(request, option);
+                    }}
+                    disabled={busy}
+                  />
+                )}
+              </>
             )}
           </Box>
         )}
