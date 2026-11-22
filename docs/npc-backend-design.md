@@ -1043,3 +1043,44 @@ comments retain the team's literal limits for tsoa schema generation.
 
 Regenerate locally with `npm run prestart` in townService, then `npm run client` in frontend.
 Generated routes, OpenAPI and client directories are ignored by the repository.
+
+## Task 4.4: Catch-up transcript truncation (#63)
+
+The catch-up summary sends a conversation area's chat log to the LLM. That log was unbounded:
+up to `MAX_MESSAGES_PER_AREA` (500) messages, and chat messages have no length limit at all. One
+player could paste enough text to make the summary slow, expensive, or larger than the context
+window. The other LLM calls were already bounded: free chat accepts at most 20 messages of 2,000
+characters (and the 8-turn cap of Task 4.3 keeps it to 15), and a recommendation sends at most
+300 characters of interests.
+
+| File | Purpose |
+| --- | --- |
+| `townService/src/llm/CatchUpLimits.ts` | `MAX_TRANSCRIPT_MESSAGE_LENGTH` (500), `MAX_TRANSCRIPT_LENGTH` (20,000) |
+| `townService/src/llm/CatchUpPrompt.ts` | `excerptCatchUpWindow`, `cutText`; the transcript and prompt rule |
+
+### The rules
+
+`excerptCatchUpWindow(window)` runs just before the transcript is serialized:
+
+1. Each message body is cut to 500 characters, ending in "…", so one long paste can not crowd
+   out the rest of the conversation. The topic is cut the same way.
+2. Starting from the newest message, messages are kept while their serialized size (escapes
+   included) fits in 20,000 characters, about 5,000 tokens. The oldest are dropped first, the
+   same way the buffer drops its oldest messages. The newest message is always kept.
+3. When messages were dropped, the transcript carries `omittedEarlierMessages`, and the system
+   prompt tells the guide not to describe how the conversation began, and not to guess how a
+   cut message continues.
+
+Only what is sent to the LLM is cut. Players still see every message in full, and the buffer
+stores them unchanged.
+
+Author names are never cut, because the reply's `raisedBy` names are checked against them. The
+set of valid authors is built from the excerpt, not the whole window, so the guide can not
+credit someone whose messages it never saw.
+
+### Not in this task
+
+Chat messages still have no length limit when they arrive, so the buffer can hold up to 500
+messages of any size in memory. Capping them on arrival would also change what players see, so
+it is left to the memory audit (#67).
+

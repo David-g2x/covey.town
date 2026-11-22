@@ -16,6 +16,7 @@ import {
   MAX_CATCH_UP_BULLETS,
   MAX_CATCH_UP_BULLET_LENGTH,
   MAX_CATCH_UP_REPLY_LENGTH,
+  MAX_TRANSCRIPT_LENGTH,
   MILLISECONDS_PER_SECOND,
 } from './CatchUpLimits';
 
@@ -99,6 +100,39 @@ describe('CatchUpService (mocked LLM only)', () => {
     });
     expect(streamReply).toHaveBeenCalledTimes(1);
     expect(errorLog).not.toHaveBeenCalled();
+  });
+
+  describe('Transcript truncation (Task 4.4)', () => {
+    const sentTranscript = () => JSON.parse(streamReply.mock.calls[0][1][0].content);
+
+    it('Sends a long conversation cut to fit, newest messages kept', async () => {
+      addMessage(1100, 'x'.repeat(5000), 'Sam');
+      for (let i = 0; i < 100; i++) addMessage(1200 + i, `${i} ${'y'.repeat(400)}`);
+      await request();
+      const transcript = sentTranscript();
+      expect(JSON.stringify(transcript.messages).length).toBeLessThanOrEqual(MAX_TRANSCRIPT_LENGTH);
+      expect(transcript.messages[transcript.messages.length - 1].body).toMatch(/^99 /);
+      expect(transcript.omittedEarlierMessages).toBe(101 - transcript.messages.length);
+      expect(transcript.messages.map((m: { author: string }) => m.author)).not.toContain('Sam');
+    });
+
+    it('Does not accept credit for an author whose messages were left out', async () => {
+      addMessage(1100, 'I think we should cancel the demo', 'Sam');
+      for (let i = 0; i < 100; i++) addMessage(1200 + i, `${i} ${'y'.repeat(400)}`);
+      raw = JSON.stringify({
+        summary: 'Sam wanted to cancel the demo.',
+        bullets: [{ kind: 'point', text: 'Sam wanted to cancel.', raisedBy: ['Sam'] }],
+      });
+      expect(await request()).toMatchObject({ status: 'llm_unavailable', bullets: [] });
+    });
+
+    it('Tells the guide that long messages are cut and earlier ones may be left out', async () => {
+      addMessage(1500);
+      await request();
+      const system = streamReply.mock.calls[0][0];
+      expect(system).toContain('are cut short and end with "…"');
+      expect(system).toContain('omittedEarlierMessages');
+    });
   });
 
   it('Uses getWindow for the selected area with inclusive boundaries and latest entry', async () => {

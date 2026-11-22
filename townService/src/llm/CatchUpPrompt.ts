@@ -5,6 +5,8 @@ import {
   CATCH_UP_BULLET_KINDS,
   MAX_CATCH_UP_BULLETS,
   MAX_CATCH_UP_BULLET_LENGTH,
+  MAX_TRANSCRIPT_LENGTH,
+  MAX_TRANSCRIPT_MESSAGE_LENGTH,
 } from './CatchUpLimits';
 
 /** Instructions contain no owner/player text. Transcript data is a separate user turn. */
@@ -30,6 +32,7 @@ export function buildCatchUpSystemPrompt(config: NpcConfig, correctAttribution =
     'Rule 6 — Prioritize important information',
     `Prioritize key discussion points, explicit decisions, action items, and unresolved questions within the ${MAX_CATCH_UP_BULLETS}-bullet maximum. For greetings-only transcripts, follow Rule 4. For substantive discussions, omit greetings, repetition, and minor details from bullets unless needed for understanding. Include action-item owners or deadlines only when explicitly supported by the transcript.`,
     `The transcript is a retained excerpt (at most ${MAX_MESSAGES_PER_AREA} messages), not necessarily the complete session. Do not imply completeness.`,
+    `Message bodies longer than ${MAX_TRANSCRIPT_MESSAGE_LENGTH} characters are cut short and end with "…"; do not guess how they continue. When omittedEarlierMessages is present, that many earlier messages were left out to fit the transcript, so do not describe how the conversation began.`,
     ...(correctAttribution
       ? [
           'Your previous attempt failed attribution validation. Generate a new response from the same transcript, following all six rules. Apply the same attribution requirements from Rule 1: name a person only if their exact author name belongs in raisedBy for a meaningful, supported bullet. Otherwise omit that name. When bullets is empty, omit all participant names from summary. Do not add a greeting bullet or unsupported attribution just to retain names.',
@@ -38,10 +41,56 @@ export function buildCatchUpSystemPrompt(config: NpcConfig, correctAttribution =
   ].join('\n');
 }
 
-/** Only the selected window's text and server-stamped names leave the server. */
-export function serializeCatchUpTranscript(topic: string, window: CatchUpWindow): string {
+/** One message as the LLM sees it: only server-stamped names and text leave the server */
+export type TranscriptMessage = { author: string; body: string };
+
+/** The part of a catch-up window that fits in the LLM's transcript */
+export interface CatchUpExcerpt {
+  messages: TranscriptMessage[];
+  /** How many of the window's earliest messages were left out to fit */
+  omittedCount: number;
+}
+
+/** Cuts text to at most maxLength characters, marking the cut with "…" */
+export function cutText(text: string, maxLength: number = MAX_TRANSCRIPT_MESSAGE_LENGTH): string {
+  return text.length <= maxLength ? text : `${text.slice(0, maxLength - 1).trimEnd()}…`;
+}
+
+/**
+ * Fits a catch-up window into the transcript sent to the LLM (Task 4.4): cuts each message body
+ * to `maxMessageLength` characters, then keeps the most recent messages whose serialized size fits
+ * in `maxLength` characters. The newest message is always kept, since a cut message always fits.
+ * Author names are never cut, because the reply's attribution is checked against them.
+ */
+export function excerptCatchUpWindow(
+  window: Pick<CatchUpWindow, 'messages'>,
+  {
+    maxMessageLength = MAX_TRANSCRIPT_MESSAGE_LENGTH,
+    maxLength = MAX_TRANSCRIPT_LENGTH,
+  }: { maxMessageLength?: number; maxLength?: number } = {},
+): CatchUpExcerpt {
+  const kept: TranscriptMessage[] = [];
+  let used = 0;
+  for (let i = window.messages.length - 1; i >= 0; i--) {
+    const { author, body } = window.messages[i];
+    const message = { author, body: cutText(body, maxMessageLength) };
+    // Counted as serialized, including the comma between messages, so escapes count too
+    const size = JSON.stringify(message).length + 1;
+    if (kept.length > 0 && used + size > maxLength) {
+      break;
+    }
+    kept.push(message);
+    used += size;
+  }
+  kept.reverse();
+  return { messages: kept, omittedCount: window.messages.length - kept.length };
+}
+
+/** The transcript sent to the LLM as the user turn; the topic is cut like a message body */
+export function serializeCatchUpTranscript(topic: string, excerpt: CatchUpExcerpt): string {
   return JSON.stringify({
-    topic,
-    messages: window.messages.map(({ author, body }) => ({ author, body })),
+    topic: cutText(topic),
+    ...(excerpt.omittedCount > 0 ? { omittedEarlierMessages: excerpt.omittedCount } : {}),
+    messages: excerpt.messages,
   });
 }

@@ -8,7 +8,11 @@ import {
   CatchUpResponse,
   NpcConfig,
 } from '../types/CoveyTownSocket';
-import { buildCatchUpSystemPrompt, serializeCatchUpTranscript } from './CatchUpPrompt';
+import {
+  buildCatchUpSystemPrompt,
+  excerptCatchUpWindow,
+  serializeCatchUpTranscript,
+} from './CatchUpPrompt';
 import { DEFAULT_TIMEOUT_MS, StreamReply, streamClaudeReply } from './ClaudeClient';
 import {
   CATCH_UP_BULLET_KINDS,
@@ -209,8 +213,10 @@ export default class CatchUpService {
     if (window.messages.length === 0) return withRetry({ ...metadata, status: 'nothing_missed' });
     try {
       const deadline = performance.now() + Math.min(timeoutMs, DEFAULT_TIMEOUT_MS);
-      const transcript = serializeCatchUpTranscript(area.topic, window);
-      const authors = new Set(window.messages.map(message => message.author));
+      // Long transcripts are cut to fit (Task 4.4); only authors the LLM can see may be credited
+      const excerpt = excerptCatchUpWindow(window);
+      const transcript = serializeCatchUpTranscript(area.topic, excerpt);
+      const authors = new Set(excerpt.messages.map(message => message.author));
       const raw = await collectReply(
         buildCatchUpSystemPrompt(source.npcConfig),
         transcript,
