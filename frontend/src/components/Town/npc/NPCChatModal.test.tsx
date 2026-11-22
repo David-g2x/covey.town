@@ -664,6 +664,73 @@ describe('NPCChatModal', () => {
     });
   });
 
+  describe('Turn cap', () => {
+    const lastMessage = "We've covered a lot! Start over if you'd like to keep chatting with me.";
+
+    it('Ends the conversation with a Start over button when free chat reaches the cap', async () => {
+      renderModal();
+      openChat();
+      sendMessage('one more thing');
+      await stream.push(sse('turn_limit', { message: lastMessage }));
+
+      expect(await screen.findByText(lastMessage)).toBeInTheDocument();
+      expect(screen.queryByPlaceholderText('Ask anything...')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Start over' })).toBeVisible();
+      expect(screen.getByRole('button', { name: 'Find an Activity' })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Catch Up on a Conversation' })).toBeDisabled();
+    });
+
+    it('Ends the conversation when a recommendation reaches the cap', async () => {
+      townController.recommendActivity.mockImplementationOnce(
+        () =>
+          new CancelablePromise<RecommendationResponse>(resolve =>
+            resolve({ status: 'turn_limit', text: lastMessage }),
+          ),
+      );
+      renderModal();
+      openChat();
+      fireEvent.click(await screen.findByRole('button', { name: 'Find an Activity' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Recommend an activity' }));
+
+      expect(await screen.findByText(lastMessage)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Start over' })).toBeVisible();
+    });
+
+    it('Starts a new conversation, on the server too, from Start over', async () => {
+      const closeSpy = jest.spyOn(townController, 'closeNpcChat');
+      const openSpy = jest.spyOn(townController, 'openNpcChat');
+      renderModal();
+      openChat();
+      sendMessage('hi');
+      await stream.push(sse('token', { token: 'Hello!' }) + sse('done', {}));
+      await screen.findByText('Hello!');
+      stream.reset();
+      sendMessage('one more thing');
+      await stream.push(sse('turn_limit', { message: lastMessage }));
+      await screen.findByText(lastMessage);
+      closeSpy.mockClear();
+      openSpy.mockClear();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Start over' }));
+
+      // Ending and restarting the chat is what resets the turn count on the server
+      expect(closeSpy).toHaveBeenCalledTimes(1);
+      expect(openSpy).toHaveBeenCalledTimes(1);
+      expect(await screen.findByPlaceholderText('Ask anything...')).toBeInTheDocument();
+      expect(screen.queryByText(lastMessage)).toBeNull();
+      expect(screen.queryByText('Hello!')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Find an Activity' })).toBeEnabled();
+
+      stream.reset();
+      sendMessage('hi again');
+      await waitFor(() => expect(stream.requests).toHaveLength(3));
+      expect(stream.requests[2].body).toEqual({
+        townID: 'town-1',
+        messages: [{ role: 'user', content: 'hi again' }],
+      });
+    });
+  });
+
   describe('Typed catch-up requests', () => {
     const area: ActiveConversationAreaInfo = {
       interactableID: 'Foyer Table 1',
