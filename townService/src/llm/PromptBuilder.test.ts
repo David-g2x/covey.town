@@ -121,6 +121,15 @@ describe('buildSystemPrompt', () => {
     );
   });
 
+  it('tells the guide that activities from earlier in the chat may have ended since', () => {
+    const prompt = buildSystemPrompt({}, snapshot([activity()]));
+    expect(prompt).toContain('refreshed before each of your replies');
+    expect(prompt).toContain('Never apologize for it, call it a mistake or correct it');
+    expect(prompt).toContain('Only mention an activity that has ended if the player asks about it');
+    // A rule, so it is outside the section the model treats as data
+    expect(activitiesSection(prompt)).not.toContain('refreshed');
+  });
+
   it('says activity data is unavailable when there is no snapshot', () => {
     expect(activitiesSection(buildSystemPrompt())).toBe(
       'Live activity data is not available right now.',

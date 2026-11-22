@@ -20,6 +20,7 @@ import useNpcCatchUp from './useNpcCatchUp';
 import FindActivityView from './FindActivityView';
 import { NpcModelSprite, personalityLabels } from './npcDisplay';
 import useNpcChatStream, { NpcChatFeedMessage } from './useNpcChatStream';
+import useNpcRecommendation from './useNpcRecommendation';
 
 /**
  * What the bottom of the chat window shows: the message box, or one of the pickers that the
@@ -39,7 +40,7 @@ export function greetingFor(npc: Pick<NpcModel, 'name'>, townName: string): stri
   );
 }
 
-/** The player message that asks the guide for an activity, until Task 3.3's route exists */
+/** The player message shown in the chat for a request from the Find an Activity picker */
 export function recommendationPrompt({ interests }: RecommendationRequest): string {
   return interests
     ? `Can you recommend an activity for me? I'm interested in: ${interests}`
@@ -155,14 +156,18 @@ export default function NPCChatModal({
   const townController = useTownController();
   const npc = useNpc();
   const isOpen = useNpcChatOpen() && npc !== undefined;
-  const { messages, isStreaming, send, addLocalExchange, reset } = useNpcChatStream(
+  const { messages, isStreaming, send, addLocalExchange, addExchange, reset } = useNpcChatStream(
     townController,
     streamOptions,
   );
   const [view, setView] = useState<NpcChatView>('chat');
   const [draft, setDraft] = useState('');
   const catchUp = useNpcCatchUp(townController, npc?.id, isOpen, addLocalExchange);
-  const busy = isStreaming || catchUp.pending;
+  const recommendation = useNpcRecommendation(townController, npc?.id, {
+    addExchange,
+    addLocalExchange,
+  });
+  const busy = isStreaming || catchUp.pending || recommendation.pending;
   // The panel's own scroll area; scrolled directly so the page around the map never moves
   const feedScrollRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -230,6 +235,7 @@ export default function NPCChatModal({
     if (draft.trim() && !busy) {
       const topic = catchUpTopic(draft);
       if (topic !== undefined) {
+        recommendation.dismissFollowUp();
         const matches = catchUp.conversations.filter(
           area => area.topic.trim().toLowerCase() === topic.toLowerCase(),
         );
@@ -246,6 +252,9 @@ export default function NPCChatModal({
               : 'Choose an active conversation below so I can catch you up.',
           );
         }
+      } else if (recommendation.awaitingFollowUp) {
+        // The player is answering the guide's question about which activity they want
+        void recommendation.answerFollowUp(draft);
       } else {
         send(draft);
       }
@@ -254,9 +263,8 @@ export default function NPCChatModal({
   };
 
   const requestRecommendation = (request: RecommendationRequest) => {
-    // TODO(Task 3.5): call POST /towns/{townID}/npcs/{npcID}/recommendation instead
     setView('chat');
-    send(recommendationPrompt(request));
+    void recommendation.requestRecommendation(request, recommendationPrompt(request));
   };
 
   if (!npc || !isOpen) {
@@ -340,6 +348,7 @@ export default function NPCChatModal({
             <ChatBubble key={message.id} message={message} />
           ))}
           {catchUp.pending && <Text role='status'>Summarizing conversation...</Text>}
+          {recommendation.pending && <Text role='status'>Finding an activity...</Text>}
         </Stack>
       </Box>
 

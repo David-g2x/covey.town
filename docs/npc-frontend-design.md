@@ -185,7 +185,7 @@ share one source of truth. Hooks in `frontend/src/hooks/useNpc.ts` (`useNpc`, `u
 
 | Picker | Today | Later |
 | --- | --- | --- |
-| Find an Activity | Sends `recommendationPrompt(request)` through `/llm/stream` as a normal message, e.g. "Can you recommend an activity for me? I'm interested in: …" | `TODO(Task 3.5)`: call `POST /towns/{townID}/npcs/{npcID}/recommendation` |
+| Find an Activity | Calls `POST /towns/{townID}/npcs/{npcID}/recommendation` through `useNpcRecommendation` (Task 4.10). The chat shows `recommendationPrompt(request)`, e.g. "Can you recommend an activity for me? I'm interested in: …", and the guide's reply. See Task 4.10 in `npc-backend-design.md` | Done |
 | Catch Up on a Conversation | Adds a local exchange: "Catch me up on "&lt;topic&gt;"" and `CATCH_UP_PENDING_MESSAGE` ("I can't summarize conversations just yet…"). The LLM is **not** called | `TODO(Task 3.10)`: call `POST /towns/{townID}/npcs/{npcID}/catchUp` |
 
 Catch-up does not go through `/llm/stream`, on purpose. That route has no chat history, so the

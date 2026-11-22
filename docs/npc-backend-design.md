@@ -814,8 +814,8 @@ message.
 - `turn_limit` (the 8-turn cap) is Task 4.3.
 - `GET .../activities`, the list for an activity picker, is not added. Nothing in Story 2
   needs it, and the chat window has no picker.
-- The chat window still sends "Find an Activity" through `/llm/stream`
-  (`TODO(Task 3.5)` in `NPCChatModal.tsx`). Switching it to this route is frontend work.
+- The chat window still sent "Find an Activity" through `/llm/stream`. Task 4.10 (#69)
+  switched it to this route.
 ## Task 3.7: Proximity session lifecycle (#45)
 
 User Stories 2 and 3: the NPC stops to talk while a player is next to it, and goes back to its
@@ -1043,3 +1043,51 @@ comments retain the team's literal limits for tsoa schema generation.
 
 Regenerate locally with `npm run prestart` in townService, then `npm run client` in frontend.
 Generated routes, OpenAPI and client directories are ignored by the repository.
+
+## Task 4.10: Town NPC config and live activities in chat (#69)
+
+User Stories 1 and 2: free chat should sound like the guide the owner set up, and know what
+is happening in the town. Until this task, `/llm/stream` built one system prompt when the
+server started, with the default config and no activities, so every town got "Jane Doe" the
+friendly helper, who said there was no live activity data.
+
+| File | Change |
+| --- | --- |
+| `townService/src/llm/LLMRouter.ts` | `systemPromptFor(town)`: the prompt for each request |
+| `frontend/src/components/Town/npc/useNpcRecommendation.ts` | "Find an Activity" calls the recommendation route |
+
+### The chat route
+
+`POST /llm/stream` already looked up the town to check the player is in it. It now builds the
+prompt from that town for every request:
+`buildSystemPrompt(town.npcConfig, buildActivitySnapshot(town))`. The snapshot is cheap (one
+pass over the town's areas), so it is not cached: the guide sees the town as it is when the
+player sends each message. The prompt keeps the limits from Task 2.2, such as at most 20
+activities.
+
+The chat history does not change when the town does. Without help, the model saw its earlier
+reply recommending a game that is no longer listed and apologized for being wrong. The prompt
+now says that `<town_activities>` is refreshed before each reply, that what the guide said
+earlier was true when it said it and must not be retracted, and that an ended activity is only
+mentioned when the player asks (then it "just wrapped up"). Against Claude Haiku, a replay of
+that chat apologized in 2 of 9 replies with a single softer rule, and in 0 of 15 with these
+three.
+
+### The recommendation button
+
+"Recommend an activity" now calls `POST .../recommendation` (Task 3.6) instead of sending a
+chat message. The chat shows `recommendationPrompt(request)` as the player's message and the
+response's `text` as the guide's reply, with "Finding an activity..." while it waits.
+
+- **Chat history.** The exchange is sent back to `/llm/stream` as normal history, so the
+  player can ask "where is that?" in free chat afterwards. Unlike catch-up summaries, a
+  recommendation is one plain-text reply. Both messages are cut to `MAX_MESSAGE_LENGTH`, which
+  the route enforces on history. An `llm_unavailable` reply or a failed request shows the
+  fallback message and stays out of the history, like a failed stream.
+- **Follow-up questions.** After a `follow_up` reply, the player's next typed message goes back
+  to the route with `isFollowUp: true`, cut to the route's 300-character `interests` limit.
+  The guide asks only one follow-up, so the message after that goes to free chat again. A
+  typed catch-up command, or a new request from the picker, drops the pending follow-up.
+- **Cancelling.** Closing or reopening the chat cancels a request in flight, and a late reply
+  is dropped, the same way as catch-up.
+- **`turn_limit`** replies are shown as they are; counting turns is Task 4.3 (#62).
