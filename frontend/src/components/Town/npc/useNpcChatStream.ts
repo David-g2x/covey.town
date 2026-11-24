@@ -36,6 +36,12 @@ export type NpcChatStream = {
   send: (text: string) => void;
   /** Adds text or a structured catch-up reply without sending it back as LLM chat history. */
   addLocalExchange: (playerText: string, reply: string | NpcCatchUpSummary) => void;
+  /**
+   * Adds a player message and the NPC's reply that came from somewhere other than the stream
+   * (such as a recommendation), sent back to the LLM as chat history so later messages can
+   * refer to it. Both are cut to MAX_MESSAGE_LENGTH, which the server enforces on history.
+   */
+  addExchange: (playerText: string, reply: string) => void;
   /** Cancels any reply in flight and empties the feed */
   reset: () => void;
 };
@@ -160,6 +166,17 @@ export default function useNpcChatStream(
     [update],
   );
 
+  const addExchange = useCallback(
+    (playerText: string, reply: string) => {
+      update(prev => [
+        ...prev,
+        { id: nextID.current++, role: 'user', content: playerText.slice(0, MAX_MESSAGE_LENGTH) },
+        { id: nextID.current++, role: 'assistant', content: reply.slice(0, MAX_MESSAGE_LENGTH) },
+      ]);
+    },
+    [update],
+  );
+
   const reset = useCallback(() => {
     abortRef.current?.abort();
     abortRef.current = undefined;
@@ -176,5 +193,5 @@ export default function useNpcChatStream(
     };
   }, []);
 
-  return { messages, isStreaming, send, addLocalExchange, reset };
+  return { messages, isStreaming, send, addLocalExchange, addExchange, reset };
 }

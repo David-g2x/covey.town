@@ -3,9 +3,12 @@ import * as http from 'http';
 import { mock } from 'jest-mock-extended';
 import { AddressInfo } from 'net';
 import TownsStore from '../lib/TownsStore';
-import Player from '../lib/Player';
-import { TownEmitter } from '../types/CoveyTownSocket';
+import { createPlayerForTesting } from '../TestUtils';
+import ConversationArea from '../town/ConversationArea';
+import buildActivitySnapshot from '../town/npc/ActivitySnapshot';
+import NpcAreaConfig, { TOWN_GUIDE_NPC_ID } from '../town/npc/NpcAreaConfig';
 import Town from '../town/Town';
+import { TownEmitter } from '../types/CoveyTownSocket';
 import { ChatMessage, ClaudeError, StreamReply } from './ClaudeClient';
 import createLLMRouter, {
   FALLBACK_MESSAGE,
@@ -90,6 +93,7 @@ describe('parseMessages', () => {
 
 describe('LLM router', () => {
   let server: http.Server;
+  let town: Town;
   let calls: { system: string; messages: ChatMessage[] }[];
 
   async function startServer(streamReply: StreamReply): Promise<number> {
@@ -143,10 +147,14 @@ describe('LLM router', () => {
 
   beforeEach(() => {
     jest.spyOn(console, 'error').mockImplementation(() => {});
-    const town = mock<Town>();
-    town.getPlayerBySessionToken.mockImplementation(token =>
-      token === SESSION_TOKEN ? mock<Player>() : undefined,
-    );
+    town = new Town('Test Town', false, TOWN_ID, mock<TownEmitter>(), {
+      name: 'Pixel',
+      personality: 'witty-sidekick',
+    });
+    const player = createPlayerForTesting();
+    jest
+      .spyOn(town, 'getPlayerBySessionToken')
+      .mockImplementation(token => (token === SESSION_TOKEN ? player : undefined));
     TownsStore.initializeTownsStore(() => mock<TownEmitter>());
     jest
       .spyOn(TownsStore.getInstance(), 'getTownByID')
@@ -176,15 +184,56 @@ describe('LLM router', () => {
     ]);
   });
 
-  it('sends the server system prompt and the client messages to the LLM', async () => {
+  it("sends the town's system prompt and the client messages to the LLM", async () => {
     const port = await startServer(async function* reply() {
       yield 'ok';
     });
     await post(port, { messages: [{ role: 'user', content: 'hi' }] });
 
     expect(calls).toHaveLength(1);
-    expect(calls[0].system).toBe(buildSystemPrompt());
+    expect(calls[0].system).toBe(buildSystemPrompt(town.npcConfig, buildActivitySnapshot(town)));
     expect(calls[0].messages).toEqual([{ role: 'user', content: 'hi' }]);
+  });
+
+  it("uses the town's NPC name and personality", async () => {
+    const port = await startServer(async function* reply() {
+      yield 'ok';
+    });
+    await post(port, { messages: [{ role: 'user', content: 'hi' }] });
+
+    expect(calls[0].system).toContain('"Pixel"');
+    expect(calls[0].system).toContain('You are a witty sidekick');
+    expect(calls[0].system).not.toContain('"Jane Doe"');
+  });
+
+  it("includes the town's live activities, as they are when the player asks", async () => {
+    const port = await startServer(async function* reply() {
+      yield 'ok';
+    });
+    await post(port, { messages: [{ role: 'user', content: 'hi' }] });
+    expect(calls[0].system).toContain('There are no active activities right now.');
+
+    // A conversation starts after the first message
+    const table = new ConversationArea(
+      { id: 'Foyer Table 1', topic: 'Board games', occupants: [] },
+      { x: 0, y: 0, width: 10, height: 10 },
+      mock<TownEmitter>(),
+    );
+    table.add(createPlayerForTesting());
+    town.interactables.push(table);
+    jest.spyOn(town, 'npcAreaConfig', 'get').mockReturnValue(
+      new NpcAreaConfig({
+        mapFile: 'maps/test.json',
+        zones: [{ name: 'Foyer', areas: ['Foyer Table 1'] }],
+        npcs: [{ id: TOWN_GUIDE_NPC_ID, spawnZone: 'Foyer', servesZones: ['Foyer'] }],
+        excludedAreas: [],
+      }),
+    );
+    await post(port, { messages: [{ role: 'user', content: 'anything going on now?' }] });
+
+    expect(calls[1].system).toContain('"name":"Foyer Table 1"');
+    expect(calls[1].system).toContain('"description":"Board games"');
+    expect(calls[1].system).toContain('"zone":"Foyer"');
   });
 
   it('rejects invalid requests with 400 without calling the LLM', async () => {

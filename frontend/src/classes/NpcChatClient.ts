@@ -87,7 +87,7 @@ export function recentMessages(messages: NpcChatMessage[]): NpcChatMessage[] {
  * not throw.
  *
  * The townID and session token let the server check that the player is in the town. The server
- * does not use the townID to load this town's NPC yet, so every town gets the same NPC.
+ * builds the NPC's instructions from that town's NPC config and its live activities.
  */
 export async function streamNpcReply(
   player: NpcChatPlayer,

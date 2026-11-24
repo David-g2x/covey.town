@@ -1,14 +1,13 @@
 import Express from 'express';
 import TownsStore from '../lib/TownsStore';
+import buildActivitySnapshot from '../town/npc/ActivitySnapshot';
+import Town from '../town/Town';
 import { ChatMessage, ClaudeError, StreamReply, streamClaudeReply } from './ClaudeClient';
 import { buildSystemPrompt } from './PromptBuilder';
 
 export const MAX_MESSAGES = 20;
 export const MAX_MESSAGE_LENGTH = 2000;
 export const FALLBACK_MESSAGE = 'I lost my train of thought! Ask me again in a moment.';
-
-// Uses the default NPC config until the route knows which town it serves (Task 2.3)
-const SYSTEM_PROMPT = buildSystemPrompt();
 
 /**
  * Validates the conversation sent by the client, returning the messages or an error message.
@@ -40,15 +39,27 @@ export function parseMessages(body: unknown): ChatMessage[] | string {
   return messages.map(({ role, content }) => ({ role, content }));
 }
 
-/** Whether the request comes from a player in the town it names, so only they can use the LLM */
-function isPlayerInTown(req: Express.Request): boolean {
+/**
+ * The town the request names, if it comes from a player in that town, so only they can use the
+ * LLM; undefined otherwise
+ */
+function townOfPlayer(req: Express.Request): Town | undefined {
   const townID = (req.body as { townID?: unknown } | undefined)?.townID;
   const sessionToken = req.header('X-Session-Token');
   if (typeof townID !== 'string' || !sessionToken) {
-    return false;
+    return undefined;
   }
   const town = TownsStore.getInstance().getTownByID(townID);
-  return town?.getPlayerBySessionToken(sessionToken) !== undefined;
+  return town?.getPlayerBySessionToken(sessionToken) ? town : undefined;
+}
+
+/**
+ * The system prompt for a chat in this town: the owner's NPC config, plus a snapshot of what is
+ * happening in the town right now. Built for every request, so the guide always sees the
+ * activities as they are when the player asks.
+ */
+export function systemPromptFor(town: Town): string {
+  return buildSystemPrompt(town.npcConfig, buildActivitySnapshot(town));
 }
 
 function sendEvent(res: Express.Response, event: string, data: unknown) {
@@ -59,8 +70,8 @@ function sendEvent(res: Express.Response, event: string, data: unknown) {
  * Routes for talking to the NPC's LLM, independent of any frontend.
  *
  * POST /stream  body: { townID: string, messages: [{ role: 'user' | 'assistant', content: string }] }
- * Requires the X-Session-Token header of a player in that town; the townID is not yet used to load
- * the town's NPC config, so every town gets the same NPC.
+ * Requires the X-Session-Token header of a player in that town. The NPC's system prompt is built
+ * from that town's NPC config (name and personality) and its live activities.
  * Responds with a text/event-stream of `token` events ({ token }), ending with either a `done`
  * event or an `error` event ({ message }) carrying a fallback message to show the player.
  */
@@ -70,7 +81,8 @@ export default function createLLMRouter(
   const router = Express.Router();
 
   router.post('/stream', async (req, res) => {
-    if (!isPlayerInTown(req)) {
+    const town = townOfPlayer(req);
+    if (!town) {
       res.status(400).json({ message: 'Invalid values specified' });
       return;
     }
@@ -80,6 +92,8 @@ export default function createLLMRouter(
       res.status(400).json({ message: messages });
       return;
     }
+
+    const systemPrompt = systemPromptFor(town);
 
     res.status(200).set({
       'Content-Type': 'text/event-stream',
@@ -94,7 +108,7 @@ export default function createLLMRouter(
     res.on('close', () => abortController.abort());
 
     try {
-      for await (const token of streamReply(SYSTEM_PROMPT, messages, {
+      for await (const token of streamReply(systemPrompt, messages, {
         signal: abortController.signal,
       })) {
         sendEvent(res, 'token', { token });

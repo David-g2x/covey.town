@@ -11,6 +11,7 @@ import {
   ActiveConversationAreaInfo,
   CatchUpResponse,
   NpcModel,
+  RecommendationResponse,
 } from '../../../types/CoveyTownSocket';
 import { CancelablePromise } from '../../../generated/client/core/CancelablePromise';
 import { NO_CONVERSATIONS_MESSAGE } from './CatchUpView';
@@ -111,6 +112,13 @@ class FakeTownController extends EventEmitter {
           windowStart: 1000,
           bullets: [],
         }),
+      ),
+  );
+
+  recommendActivity = jest.fn(
+    () =>
+      new CancelablePromise<RecommendationResponse>(resolve =>
+        resolve({ status: 'ok', text: 'Connect Four 1 in the Basement has an open seat!' }),
       ),
   );
 
@@ -409,18 +417,20 @@ describe('NPCChatModal', () => {
       });
       fireEvent.click(screen.getByRole('button', { name: 'Recommend an activity' }));
 
-      await waitFor(() => expect(stream.requests).toHaveLength(1));
-      expect(stream.requests[0].body).toEqual({
-        townID: 'town-1',
-        messages: [
-          {
-            role: 'user',
-            content: "Can you recommend an activity for me? I'm interested in: strategy games",
-          },
-        ],
-      });
-      // Back to the message box, where the reply streams in
+      await waitFor(() =>
+        expect(townController.recommendActivity).toHaveBeenCalledWith('town-guide', {
+          interests: 'strategy games',
+        }),
+      );
+      expect(stream.mock).not.toHaveBeenCalled();
+      // Back to the message box, where the reply is shown
       expect(screen.getByPlaceholderText('Ask anything...')).toBeInTheDocument();
+      expect(
+        await screen.findByText(
+          "Can you recommend an activity for me? I'm interested in: strategy games",
+        ),
+      ).toBeInTheDocument();
+      expect(npcBubbles()[0]).toHaveTextContent('Connect Four 1 in the Basement has an open seat!');
     });
 
     it('Says there is nothing to catch up on when no conversation is active', async () => {
@@ -472,6 +482,185 @@ describe('NPCChatModal', () => {
       });
       // The dedicated endpoint supplies the summary, separate from free-form chat.
       expect(stream.mock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('Activity recommendations', () => {
+    /** A recommendation request that only settles when the test says so */
+    function heldRecommendation() {
+      let settle: (response: RecommendationResponse) => void = () => {};
+      let fail: (error: Error) => void = () => {};
+      const cancel = jest.fn();
+      townController.recommendActivity.mockImplementationOnce(
+        () =>
+          new CancelablePromise<RecommendationResponse>((resolve, reject, onCancel) => {
+            settle = resolve;
+            fail = reject;
+            onCancel(cancel);
+          }),
+      );
+      return {
+        cancel,
+        settle: (response: RecommendationResponse) => act(async () => settle(response)),
+        fail: (error: Error) => act(async () => fail(error)),
+      };
+    }
+
+    const askForActivity = async (interests = '') => {
+      fireEvent.click(await screen.findByRole('button', { name: 'Find an Activity' }));
+      if (interests) {
+        fireEvent.change(screen.getByLabelText('What are you in the mood for?'), {
+          target: { value: interests },
+        });
+      }
+      fireEvent.click(screen.getByRole('button', { name: 'Recommend an activity' }));
+    };
+
+    it('Shows that it is working and blocks other requests until the guide replies', async () => {
+      const held = heldRecommendation();
+      renderModal();
+      openChat();
+      await askForActivity();
+
+      expect(await screen.findByText('Finding an activity...')).toBeInTheDocument();
+      fireEvent.change(screen.getByPlaceholderText('Ask anything...'), {
+        target: { value: 'hello?' },
+      });
+      expect(screen.getByRole('button', { name: 'Send' })).toBeDisabled();
+
+      await held.settle({ status: 'town_quiet', text: 'The town is quiet right now.' });
+      expect(await screen.findByText('The town is quiet right now.')).toBeInTheDocument();
+      expect(screen.queryByText('Finding an activity...')).toBeNull();
+      expect(screen.getByText('Can you recommend an activity for me?')).toBeInTheDocument();
+    });
+
+    it('Sends the recommendation as chat history with the next message', async () => {
+      renderModal();
+      openChat();
+      await askForActivity('strategy games');
+      await screen.findByText('Connect Four 1 in the Basement has an open seat!');
+
+      sendMessage('where is the Basement?');
+      await waitFor(() => expect(stream.requests).toHaveLength(1));
+      expect(stream.requests[0].body).toEqual({
+        townID: 'town-1',
+        messages: [
+          {
+            role: 'user',
+            content: "Can you recommend an activity for me? I'm interested in: strategy games",
+          },
+          { role: 'assistant', content: 'Connect Four 1 in the Basement has an open seat!' },
+          { role: 'user', content: 'where is the Basement?' },
+        ],
+      });
+    });
+
+    it("Sends the player's answer to a follow-up question back to the guide", async () => {
+      townController.recommendActivity
+        .mockImplementationOnce(
+          () =>
+            new CancelablePromise<RecommendationResponse>(resolve =>
+              resolve({
+                status: 'follow_up',
+                text: 'No chess right now. Would Connect Four 1 in the Basement do?',
+              }),
+            ),
+        )
+        .mockImplementationOnce(
+          () =>
+            new CancelablePromise<RecommendationResponse>(resolve =>
+              resolve({ status: 'ok', text: 'Then head to Connect Four 1 in the Basement!' }),
+            ),
+        );
+      renderModal();
+      openChat();
+      await askForActivity('chess');
+      await screen.findByText('No chess right now. Would Connect Four 1 in the Basement do?');
+
+      sendMessage('sure, sounds fun');
+      await waitFor(() =>
+        expect(townController.recommendActivity).toHaveBeenLastCalledWith('town-guide', {
+          interests: 'sure, sounds fun',
+          isFollowUp: true,
+        }),
+      );
+      expect(await screen.findByText('Then head to Connect Four 1 in the Basement!')).toBeVisible();
+      expect(screen.getByText('sure, sounds fun')).toBeInTheDocument();
+      expect(stream.mock).not.toHaveBeenCalled();
+
+      // Only one follow-up is asked, so the next message is free chat again
+      sendMessage('thanks!');
+      await waitFor(() => expect(stream.requests).toHaveLength(1));
+      expect(townController.recommendActivity).toHaveBeenCalledTimes(2);
+    });
+
+    it('Keeps a long follow-up answer within the request limit', async () => {
+      townController.recommendActivity.mockImplementationOnce(
+        () =>
+          new CancelablePromise<RecommendationResponse>(resolve =>
+            resolve({ status: 'follow_up', text: 'Would Connect Four 1 do?' }),
+          ),
+      );
+      renderModal();
+      openChat();
+      await askForActivity('chess');
+      await screen.findByText('Would Connect Four 1 do?');
+
+      sendMessage('a'.repeat(400));
+      await waitFor(() => expect(townController.recommendActivity).toHaveBeenCalledTimes(2));
+      expect(townController.recommendActivity).toHaveBeenLastCalledWith('town-guide', {
+        interests: 'a'.repeat(300),
+        isFollowUp: true,
+      });
+    });
+
+    it('Keeps the fallback message out of the chat history when the guide is unavailable', async () => {
+      townController.recommendActivity.mockImplementationOnce(
+        () =>
+          new CancelablePromise<RecommendationResponse>(resolve =>
+            resolve({ status: 'llm_unavailable', text: FALLBACK_MESSAGE }),
+          ),
+      );
+      renderModal();
+      openChat();
+      await askForActivity();
+      expect(await screen.findByText(FALLBACK_MESSAGE)).toBeInTheDocument();
+
+      sendMessage('hi');
+      await waitFor(() => expect(stream.requests).toHaveLength(1));
+      expect(stream.requests[0].body).toEqual({
+        townID: 'town-1',
+        messages: [{ role: 'user', content: 'hi' }],
+      });
+    });
+
+    it('Shows the fallback message when the request fails', async () => {
+      const held = heldRecommendation();
+      renderModal();
+      openChat();
+      await askForActivity();
+      await screen.findByText('Finding an activity...');
+
+      await held.fail(new Error('Network Error'));
+      expect(await screen.findByText(FALLBACK_MESSAGE)).toBeInTheDocument();
+      expect(screen.queryByText('Finding an activity...')).toBeNull();
+    });
+
+    it('Cancels a request in flight when the chat closes, and never shows its reply', async () => {
+      const held = heldRecommendation();
+      renderModal();
+      openChat();
+      await askForActivity();
+      await screen.findByText('Finding an activity...');
+
+      act(() => townController.closeNpcChat());
+      expect(held.cancel).toHaveBeenCalled();
+      openChat();
+      await held.settle({ status: 'ok', text: 'A reply from the last chat' });
+
+      await screen.findByTestId('npc-chat-feed');
+      expect(screen.queryByText('A reply from the last chat')).toBeNull();
+      expect(screen.queryByText('Finding an activity...')).toBeNull();
     });
   });
 
