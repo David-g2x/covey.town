@@ -42,9 +42,11 @@ jest.mock('../../../../../classes/TextConversation', () => ({
   __esModule: true,
   default: jest.fn().mockImplementation(() => new MockConversation()),
 }));
+// Must be the same object on every render: ChatProvider recreates its conversation when it changes
+const mockTownController = {};
 jest.mock('../../../../../hooks/useTownController', () => ({
   __esModule: true,
-  default: () => ({}),
+  default: () => mockTownController,
 }));
 
 const message = (sid: string): ChatMessage => ({
