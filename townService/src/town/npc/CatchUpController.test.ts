@@ -272,7 +272,10 @@ describe('CatchUpController', () => {
       expect(
         await controller.listConversationAreas(town.townID, TOWN_GUIDE_NPC_ID, sessionToken),
       ).toEqual([
-        expect.objectContaining({ interactableID: 'Basement Dining Table 2', topic: 'Lunch plans' }),
+        expect.objectContaining({
+          interactableID: 'Basement Dining Table 2',
+          topic: 'Lunch plans',
+        }),
       ]);
     });
   });
