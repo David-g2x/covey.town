@@ -563,6 +563,7 @@ export default class Town {
           playerID: newPlayer.id,
           body: message.body,
           timestamp: new Date(message.dateCreated).getTime(),
+          sid: message.sid,
         });
         logChatDebug(
           `town=${this._townID} from=${newPlayer.userName} body=${preview} -> area "${conversationArea.id}", ` +
@@ -840,19 +841,39 @@ export default class Town {
   /**
    * Retrieves all chat messages, optionally filtered by interactableID.
    *
-   * Conversation-area messages are never kept in the town-wide log (see the chatMessage handler), so
-   * this returns an empty list for a conversation area. Per-area history is owned by the conversation
-   * chat buffer (Task 2.8) and is populated with server-stamped messages by Task 2.10.
+   * Conversation-area messages are never kept in the town-wide log (see the chatMessage handler).
+   * For a conversation area, the current session's history comes from the conversation chat
+   * buffer instead, so a player who walks in late sees the whole conversation so far. Area chat
+   * is private to its occupants, so the history is only returned to a `requester` who is
+   * physically in the area; anyone else (or no requester) gets an empty list.
    *
    * @param interactableID optional interactableID to filter by
+   * @param requester the player asking; required to read a conversation area's history
    */
-  public getChatMessages(interactableID: string | undefined) {
+  public getChatMessages(interactableID: string | undefined, requester?: Player): ChatMessage[] {
     const conversationArea = this._findConversationArea(interactableID);
     if (conversationArea) {
+      if (!requester || !this._isPhysicallyIn(requester, conversationArea)) {
+        logChatDebug(
+          `town=${this._townID} history for area "${conversationArea.id}": REJECTED, ` +
+            `requester is not physically in the area`,
+        );
+        return [];
+      }
+      const history = this._conversationChatBuffer
+        .getMessages(conversationArea.id)
+        .map((eachMessage, index) => ({
+          author: eachMessage.author,
+          sid: eachMessage.sid ?? `${conversationArea.id}-${eachMessage.timestamp}-${index}`,
+          body: eachMessage.body,
+          dateCreated: new Date(eachMessage.timestamp),
+          interactableID: conversationArea.id,
+        }));
       logChatDebug(
-        `town=${this._townID} history for area "${conversationArea.id}": none kept in the town-wide log`,
+        `town=${this._townID} history for area "${conversationArea.id}": ${history.length} msgs ` +
+          `from the conversation chat buffer`,
       );
-      return [];
+      return history;
     }
     const filtered = this._chatMessages.filter(
       eachMessage => eachMessage.interactableID === interactableID,
