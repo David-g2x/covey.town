@@ -291,9 +291,14 @@ describe('buildActivitySnapshot', () => {
         ['Foyer Table 1', 'Foyer'],
       ]);
     });
-    it("Leaves out 'Tic Tac Toe 2', which the map wrongly makes a conversation area", () => {
-      startConversation('Tic Tac Toe 2', 'Not really a game');
-      expect(buildActivitySnapshot(town).activities).toEqual([]);
+    it("Includes 'Basement Dining Table 2' (formerly 'Tic Tac Toe 2') as a Basement conversation", () => {
+      startConversation('Basement Dining Table 2', 'Lunch plans');
+      expect(
+        buildActivitySnapshot(town).activities.map(activity => [
+          activity.areaName,
+          activity.location.zone,
+        ]),
+      ).toEqual([['Basement Dining Table 2', 'Basement']]);
     });
   });
 });

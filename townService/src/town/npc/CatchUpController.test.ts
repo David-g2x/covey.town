@@ -267,11 +267,13 @@ describe('CatchUpController', () => {
         await controller.listConversationAreas(town.townID, TOWN_GUIDE_NPC_ID, sessionToken),
       ).toEqual([]);
     });
-    it("Does not list 'Tic Tac Toe 2', which the map wrongly makes a conversation area", async () => {
-      expect(startConversation('Tic Tac Toe 2', 'Not really a game')).toBe(true);
+    it("Lists 'Basement Dining Table 2' (formerly 'Tic Tac Toe 2') for catch-up", async () => {
+      expect(startConversation('Basement Dining Table 2', 'Lunch plans')).toBe(true);
       expect(
         await controller.listConversationAreas(town.townID, TOWN_GUIDE_NPC_ID, sessionToken),
-      ).toEqual([]);
+      ).toEqual([
+        expect.objectContaining({ interactableID: 'Basement Dining Table 2', topic: 'Lunch plans' }),
+      ]);
     });
   });
 });
