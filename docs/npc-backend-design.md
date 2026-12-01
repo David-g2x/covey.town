@@ -148,7 +148,7 @@ There are no rooms. The `Objects` layer contains:
 | Foyer Table 1–7 | ConversationArea |
 | Basement Dining Table 1 | ConversationArea |
 | Tic Tac Toe 1 | GameArea (`TicTacToe`) |
-| **Tic Tac Toe 2** | **ConversationArea** (it has a `type: TicTacToe` property, but its object type is wrong) |
+| Basement Dining Table 2 (formerly "Tic Tac Toe 2") | ConversationArea |
 | Connect Four 1, Connect Four 2 | GameArea (`ConnectFour`) |
 | Fish tank, Basement TV | ViewingArea |
 
@@ -157,10 +157,10 @@ two unnamed objects. The only hint of rooms is in the area names ("Foyer…", "B
 `ActivityLocation.zone` needs an explicit area-to-room config (built in Task 2.7 (#22),
 below).
 
-**Map bug: "Tic Tac Toe 2"** is created as a conversation area, so it can never host a game.
-Once someone sets a topic there, it shows up in recommendations as a conversation called
-"Tic Tac Toe 2". This task leaves the map unchanged; the team should decide whether to fix
-it (change the type to `GameArea`) or exclude it.
+**Resolved: "Tic Tac Toe 2".** The starter map named this conversation area "Tic Tac Toe 2"
+and gave it a stray `type: TicTacToe` property, so it looked like a game it could never
+host. The team kept it as a conversation area and renamed it **Basement Dining Table 2**
+(the name `townService/testData/indoors.json` already used), removing the stray property.
 
 ### Design flow (Figma "Wizard of Oz Demo (Empty Town)" v26)
 
@@ -335,8 +335,8 @@ Each player can make **1 catch-up request every 30 s**. A request inside that wi
 1. **Scope:** does catch-up cover every conversation area in the town, or only those in the
    guide's room? The plan has a single NPC, so restricting it to the guide's room would hide
    most of the town.
-2. **"Tic Tac Toe 2" map bug:** should the map object be fixed (changed to `GameArea`) or
-   excluded? As a `ConversationArea` it can show up in the catch-up list. See Task 1.5.
+2. ~~**"Tic Tac Toe 2" map bug**~~ Resolved: renamed to "Basement Dining Table 2" and kept
+   as a conversation area, so it appears in the catch-up list. See Task 1.5.
 
 ## Task 2.5: Storing the NPC config
 
@@ -416,15 +416,15 @@ Server-side only. The tilemap is never edited to add zones.
   "mapFile": "frontend/public/assets/tilemaps/indoors.json",
   "zones":  [{ "name": "Foyer", "areas": ["Foyer Table 1", "..."] }],
   "npcs":   [{ "id": "town-guide", "spawnZone": "Basement", "servesZones": ["Foyer", "Basement"] }],
-  "excludedAreas": ["Tic Tac Toe 2"]
+  "excludedAreas": []
 }
 ```
 
 `mapFile` says which tilemap the file describes, and is matched against the path a town was
 built from by suffix, so `../frontend/public/assets/tilemaps/indoors.json` matches. The real
 `indoors.json` has 14 interactable areas: the seven Foyer tables in **Foyer**, and
-`Basement Dining Table 1`, `Basement TV`, `Connect Four 1`, `Connect Four 2`, `Fish tank`,
-`Tic Tac Toe 1` and `Tic Tac Toe 2` in **Basement**.
+`Basement Dining Table 1`, `Basement Dining Table 2`, `Basement TV`, `Connect Four 1`,
+`Connect Four 2`, `Fish tank` and `Tic Tac Toe 1` in **Basement**.
 
 The guide spawns in the **Basement**, because that is where players spawn: the map's
 `Spawn Point` sits at (3111, 855), among `Connect Four 1`/`2`, `Fish tank`, `Basement TV`,
@@ -479,11 +479,9 @@ and no new deploy of logic:
    `"servesZones": ["Foyer", "Basement"]` means the whole town. For the guide's room only,
    change it to `["Basement"]` — the guide's room is the Basement, where it spawns — and
    `areasServedBy` then returns just the basement areas.
-2. **"Tic Tac Toe 2"** (the map bug: a game area typed as a `ConversationArea`). It stays
-   zoned with the rest of the basement, so validation stays honest about what the map
-   contains, but it is now in `excludedAreas`, so the guide does not offer a broken game as
-   if it were a conversation. That is a stopgap: the real fix is to change the object's type
-   to `GameArea` in the tilemap and drop it from `excludedAreas`.
+2. **"Tic Tac Toe 2"** (resolved). It was a conversation area with a game's name, so it was
+   briefly in `excludedAreas`. It is now renamed "Basement Dining Table 2" in the tilemap,
+   zoned in the Basement, and no longer excluded; `excludedAreas` is empty.
 
 ## Task 2.8: Per-area chat buffer (#23)
 
@@ -607,7 +605,7 @@ An area is included only if all of these hold:
 
 - it is active, by the "Inclusion rules" table under Task 1.5;
 - the guide serves it: it is in `areasServedBy('town-guide')`, which also drops the config's
-  `excludedAreas` ("Tic Tac Toe 2");
+  `excludedAreas` (currently none);
 - the config places it in a zone, which becomes `location.zone`.
 
 Activities are sorted by `occupantCount`, highest first, so `activities[0]` is the most popular.
@@ -709,7 +707,7 @@ A conversation area is listed only if all of these hold:
 - it has a live chat session (Task 2.8), which starts when the topic is set with someone
   inside and ends when the last occupant leaves;
 - it is in `areasServedBy(npcID)`, which also drops the config's `excludedAreas`
-  ("Tic Tac Toe 2").
+  (currently none).
 
 The player who asks does not have to be in the conversation: the point is to catch up before
 joining.
