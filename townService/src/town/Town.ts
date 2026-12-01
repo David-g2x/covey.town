@@ -377,6 +377,18 @@ export default class Town {
   }
 
   /**
+   * How many entries the two socket structures hold. Read-only, and only for the Task 4.8 memory
+   * audit tests: both must be back to 0 once every player has disconnected. Nothing in the server
+   * reads this.
+   */
+  public get socketBookkeepingSizes(): { connectedSockets: number; socketsByPlayerID: number } {
+    return {
+      connectedSockets: this._connectedSockets.size,
+      socketsByPlayerID: this._socketsByPlayerID.size,
+    };
+  }
+
+  /**
    * Whether a player is close enough to the NPC to chat, judged from the server's own copy of
    * both locations. Returns false when the town has no NPC.
    *
@@ -518,14 +530,23 @@ export default class Town {
     // clean up our listener adapter, and then let the CoveyTownController know that the
     // player's session is disconnected
     socket.on('disconnect', () => {
-      // Releases the NPC first, if this player was chatting. _removePlayer calls the interactable
-      // exit hooks with no try/catch, so a throw in one of them must not leave this player in
-      // _npcChatters: nothing could remove them afterwards and the NPC would stay stopped for the
-      // whole town. No npcChatClosed either way: the socket is gone.
-      this._endNpcChat(newPlayer.id);
-      this._removePlayer(newPlayer);
-      this._connectedSockets.delete(socket);
-      this._socketsByPlayerID.delete(newPlayer.id);
+      // The NPC is released first, if this player was chatting. _removePlayer calls the
+      // interactable exit hooks with no try/catch, so a throw in one of them must not leave this
+      // player in _npcChatters: nothing could remove them afterwards and the NPC would stay
+      // stopped for the whole town. No npcChatClosed either way: the socket is gone.
+      //
+      // Both run inside a try/finally so that the socket bookkeeping is dropped even if one of
+      // them throws. Those two structures hold the socket object itself, and through its
+      // listeners' closures this Town, so an entry left behind outlives the player for as long
+      // as the town does and nothing can remove it. The throw is not swallowed: finally without
+      // catch still re-throws, so a genuine fault is as visible as before.
+      try {
+        this._endNpcChat(newPlayer.id);
+        this._removePlayer(newPlayer);
+      } finally {
+        this._connectedSockets.delete(socket);
+        this._socketsByPlayerID.delete(newPlayer.id);
+      }
     });
 
     // Set up a listener to route chat messages.
@@ -759,7 +780,12 @@ export default class Town {
     const area = this._interactables.find(
       eachArea => eachArea.id === conversationArea.id,
     ) as ConversationArea;
-    if (!area || !conversationArea.topic || area.topic) {
+    // The `as` cast above is unchecked, so the instanceof is what actually rejects an id that
+    // names a viewing or game area. Without it such a request set a stray `topic` property on
+    // that area and started a chat session for it, and `_onInteractableExit` ignores anything
+    // that is not a ConversationArea, so the session was never cleared when the area emptied:
+    // it was held, with up to MAX_MESSAGES_PER_AREA messages, for the life of the town.
+    if (!(area instanceof ConversationArea) || !conversationArea.topic || area.topic) {
       return false;
     }
     area.topic = conversationArea.topic;

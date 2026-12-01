@@ -1042,6 +1042,140 @@ comments retain the team's literal limits for tsoa schema generation.
 Regenerate locally with `npm run prestart` in townService, then `npm run client` in frontend.
 Generated routes, OpenAPI and client directories are ignored by the repository.
 
+## Task 4.8: memory audit
+
+Sprint 4, User Stories 1–3: "verify that memory is released properly when towns and sessions
+close." Every structure below was read in the code, not assumed.
+
+### What actually keeps a town alive
+
+A `Town` is reachable from exactly one place, `TownsStore._towns`. Every other holder —
+`TownsController`, `NpcController`, `CatchUpController`, `LLMRouter` — looks a town up per
+request through `getTownByID` and keeps no reference, so once `deleteTown` filters a town out of
+`_towns` the whole object graph under it is collectable. That makes most of the table below
+"collected with the town" rather than "explicitly cleared", which is fine.
+
+The one long-lived structure that is keyed *by* a town is `CatchUpService._requests`, and it is a
+`WeakMap`, so it holds no strong reference either: its entry disappears when the town does.
+
+There are two exceptions, and they are the only places a leak can actually hide:
+
+1. **A live `setInterval`.** The event loop holds the callback, and the callback closes over the
+   `Town`, so a town whose patrol timer is still running can never be collected, deleted or not.
+   `disconnectAllPlayers` calls `stopNpcPatrol`, and `deleteTown` is the only thing that removes
+   a town and always calls it.
+2. **Anything holding a socket object.** A socket's listeners close over `newPlayer` and the
+   `Town`, so an entry left in `_connectedSockets` or `_socketsByPlayerID` pins both for the life
+   of the town, and nothing can remove it afterwards.
+
+### Inventory
+
+| Structure | Owner | Released on disconnect | Released on town delete | Test |
+| --- | --- | --- | --- | --- |
+| `_towns` | `TownsStore` | n/a | `deleteTown` filters it out | *Leaves no patrol timer and no town in the store* |
+| `_players` | `Town` | `_removePlayer` filters it | collected with the town | *Empties the players list and both socket structures* |
+| `_connectedSockets` | `Town` | `delete(socket)` in the `finally` | collected with the town | *Empties…* / *Drops the socket bookkeeping even when removing the player throws* |
+| `_socketsByPlayerID` | `Town` | `delete(player.id)` in the `finally` | collected with the town | same two |
+| `_npcChatters` | `Town` | `_endNpcChat` before `_removePlayer` | `disconnectAllPlayers` clears it first | *Releases a chatting player from the NPC…* |
+| `_npcPatrolTimer` | `Town` | not touched: the NPC patrols an empty town by design | `disconnectAllPlayers` → `stopNpcPatrol` | *Leaves no patrol timer…* / *Stops a patrol that a chat had paused* |
+| `_npcPatrol` | `Town` | n/a | collected with the town | — |
+| `_chatMessages` | `Town` | not per-player; bounded at 200, oldest dropped | collected with the town | — |
+| `_conversationChatBuffer` | `Town` | `_onInteractableExit` clears an area's session when its last occupant leaves; bounded at `MAX_MESSAGES_PER_AREA` (500) per area | collected with the town | *Empties the per-area occupants and clears that area chat session* |
+| area `_occupants` | `InteractableArea` | `area.remove(player)` via `_removePlayerFromInteractable` | collected with the town | *Empties the per-area occupants…* |
+| socket listeners from `addPlayer` | the socket | socket.io drops the socket and its listeners | sockets are disconnected, then dropped | covered indirectly: the two socket structures are what retain them |
+| `_interactables`, `_npcAreaConfig`, `_npcConfig`, `_npc` | `Town` | n/a | collected with the town | — |
+| `LLMRouter`, `PromptBuilder` | module | no state. Since #71 there is no module-level `SYSTEM_PROMPT`: `LLMRouter` builds the prompt per request from the town (`buildSystemPrompt(town.npcConfig, buildActivitySnapshot(town))`), so nothing is retained between requests | n/a | — |
+| `ClaudeClient` | per call | `finally` clears the stream timeout, removes the caller's abort listener and aborts the connection | n/a | — |
+| `RecommendationService` | per call | `finally` clears the deadline timeout | n/a | — |
+| `RecommendationEngine`, `ActivitySnapshot`, `InterestMatcher` | module | no state; `fillerWords` is a module constant, the rest build short-lived locals | n/a | — |
+| `CatchUpService._requests` | one module-level `CatchUpService` in `CatchUpController` | not per-socket: a player's entry is their 30s cooldown, and it is pruned on the next catch-up request in that town | the `WeakMap` key is the town, so the whole per-town map goes with it | *Prunes an expired catch-up cooldown entry on the next request in that town* |
+| `CatchUpService` deadline timer | per call | `finally` clears the `setTimeout` | n/a | — |
+| `NpcController`, `TownsController`, `CatchUpController` | module | hold only the `TownsStore` singleton, a function, and (for catch-up) the one `CatchUpService` | n/a | — |
+
+**One module-level structure holds per-town and per-player state: `CatchUpService._requests`**,
+through the single `CatchUpService` that `CatchUpController` keeps (tsoa builds a controller per
+request, so the limiter has to outlive them). It is a `WeakMap` from the town to a `Map` of player
+id to the time of that player's last catch-up request, and it is released on both axes:
+
+- **per town**, by the `WeakMap` key. Nothing else holds the town after `deleteTown`, so the
+  town's whole cooldown map becomes collectable with it; no explicit cleanup is needed, and none
+  exists.
+- **per player**, by pruning. Every `summarize` call for a town first deletes every entry in that
+  town older than `CATCH_UP_COOLDOWN_MS` (30s), so a player who asks once and leaves is forgotten
+  by the next request anyone makes in that town. A player's entry can therefore only outlive its
+  cooldown in a town where nobody asks again, and that whole map goes when the town does.
+
+Everything else at module level is a non-growing constant, built once when the module loads:
+`personalityPrompts`, `appearanceIDs`, `kindWords`, `gameNames` (one in `RecommendationService`
+and one in `InterestMatcher`), `fillerWords`, `gameKinds`, `areaConfig`,
+`DEFAULT_NPC_WAYPOINTS`, `CATCH_UP_BULLET_KINDS` and `missingAuthorAttributionError`. Only one of
+those is a collection at all — `fillerWords`, a `Set` built from a literal — and there is no
+module-level `let` anywhere in `townService/src`. The 200-town loop test asserts the reachable
+facts — no towns in the store, no timers — rather than inspecting any module map.
+
+### Re-checked after #59, #71 and #76
+
+Everything added since the first pass was re-read for new Maps, Sets, caches or timers:
+
+- **#59 / catch-up** added `CatchUpService` (the row above), `CatchUpPrompt.ts` (no state) and
+  `ConversationAreaList.ts` (one per-call `Set` of served areas, nothing retained).
+- **#71 / live activities** removed `LLMRouter`'s module-level `SYSTEM_PROMPT` in favour of
+  building the prompt per request, which removes state rather than adding any.
+  `ActivitySnapshot.ts` keeps a constant `gameKinds` record and builds its `Set` per call.
+- **#76 / area chat history** adds no stored state. `ConversationChatBuffer.getMessages` returns
+  fresh shallow copies of the session's messages, like `getWindow`, and the only new field is an
+  optional `sid` on `StampedChatMessage`, which lives inside the existing per-session array that
+  `MAX_MESSAGES_PER_AREA` already caps and `_onInteractableExit` already clears. `getChatMessages`
+  builds its reply per call and keeps nothing.
+
+### Still to check
+
+Two open PRs touch state this audit covers, so this section is worth a second look when they
+merge:
+
+- **#73 / transcript trimming** changes `CatchUpService`, `CatchUpPrompt` and `CatchUpLimits`.
+- **#72 / the 8-turn cap** adds `Town._npcTurns`, an `NpcTurnLimiter` holding one turn count per
+  player. It is a `Town` instance field, so it cannot outlive the town; what wants checking is
+  the per-player entries inside a long-lived town. By that PR's own description the count is
+  reset whenever a chat session starts or ends — which includes `_endNpcChat` on disconnect —
+  and `disconnectAllPlayers` clears every count, so the expectation is that it releases on the
+  same path as `_npcChatters`.
+
+### Two leaks fixed
+
+**1. The disconnect handler dropped its socket bookkeeping only on the happy path.**
+`_removePlayer` calls the interactable exit hooks with no `try/catch`, and the two `delete` calls
+came after it, so a throw anywhere in a hook or in a `_broadcastEmitter.emit` left the socket in
+`_connectedSockets` and `_socketsByPlayerID` with nothing able to remove it. Both calls now sit in
+a `try`, with the deletes in a `finally`. **The throw is not swallowed** — `finally` without
+`catch` still re-throws, so a genuine fault stays as visible as it was. `_endNpcChat` is inside
+the same `try`, keeping the ordering #53 established.
+
+**2. `addConversationArea` started a chat session on a non-conversation area.** The lookup ends in
+an unchecked `as ConversationArea`, so an `id` naming a viewing or game area passed every check:
+`area.topic` is `undefined` there, so a stray `topic` property was set and
+`_conversationChatBuffer.startSession` ran. `_onInteractableExit` returns early for anything that
+is not a `ConversationArea`, so that session was never cleared when the area emptied — it was held,
+with up to 500 messages, for the life of the town. The condition now tests
+`area instanceof ConversationArea`, which rejects the request instead. Reachable from
+`POST /towns/{townID}/conversationArea`, whose body is client-supplied.
+
+### Considered and not fixed
+
+- **`_endNpcChat` throwing skips `_removePlayer`.** Inside the new `try`, a throw from
+  `_endNpcChat` still means `_players` and the area occupants keep this player. The socket
+  structures — the only ones that can outlive the town — are cleaned either way, and the stale
+  entries go when the town is deleted, so fixing it would mean per-stage error handling for no
+  reachable gain.
+- **`disconnectAllPlayers` does not clear `_players` or `_socketsByPlayerID` itself.** It relies
+  on each socket's own `disconnect` handler. A socket that never fires one leaves entries behind,
+  but the town has already left `_towns` by then, so the whole graph is collectable regardless.
+  Clearing them would be duplicate bookkeeping.
+- **Towns that are never deleted accumulate in `_towns`.** That is the intended lifetime — a town
+  lives until someone deletes it — not a leak.
+- **`_chatMessages` keeps up to 200 messages per town for the town's life.** Bounded and
+  deliberate; per-area history is the buffer's job.
+
 ## Task 4.10: Town NPC config and live activities in chat (#69)
 
 User Stories 1 and 2: free chat should sound like the guide the owner set up, and know what

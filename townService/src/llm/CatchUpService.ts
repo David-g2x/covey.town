@@ -127,6 +127,17 @@ async function collectReply(
 export default class CatchUpService {
   private readonly _requests = new WeakMap<CatchUpSource, Map<string, number>>();
 
+  /**
+   * How many players this town currently holds a cooldown entry for. Read-only, and only for the
+   * Task 4.8 memory audit tests: expired entries are pruned on the next request in that town, so
+   * this must not grow without bound. Nothing in the server reads it.
+   *
+   * @param source the town to count entries for
+   */
+  public cooldownEntryCount(source: CatchUpSource): number {
+    return this._requests.get(source)?.size ?? 0;
+  }
+
   private readonly _clock: () => number;
 
   /** Monotonic milliseconds used to subtract processing time from response retry metadata. */
