@@ -395,6 +395,9 @@ export default class Town {
   /** How many turns a player has used in their current conversation with the guide */
   public npcTurnsUsed(playerID: PlayerID): number {
     return this._npcTurns.turnsUsed(playerID);
+  }
+
+  /**
    * How many entries the two socket structures hold. Read-only, and only for the Task 4.8 memory
    * audit tests: both must be back to 0 once every player has disconnected. Nothing in the server
    * reads this.
