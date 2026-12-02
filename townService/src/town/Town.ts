@@ -395,6 +395,15 @@ export default class Town {
   /** How many turns a player has used in their current conversation with the guide */
   public npcTurnsUsed(playerID: PlayerID): number {
     return this._npcTurns.turnsUsed(playerID);
+   * How many entries the two socket structures hold. Read-only, and only for the Task 4.8 memory
+   * audit tests: both must be back to 0 once every player has disconnected. Nothing in the server
+   * reads this.
+   */
+  public get socketBookkeepingSizes(): { connectedSockets: number; socketsByPlayerID: number } {
+    return {
+      connectedSockets: this._connectedSockets.size,
+      socketsByPlayerID: this._socketsByPlayerID.size,
+    };
   }
 
   /**
@@ -543,14 +552,23 @@ export default class Town {
     // clean up our listener adapter, and then let the CoveyTownController know that the
     // player's session is disconnected
     socket.on('disconnect', () => {
-      // Releases the NPC first, if this player was chatting. _removePlayer calls the interactable
-      // exit hooks with no try/catch, so a throw in one of them must not leave this player in
-      // _npcChatters: nothing could remove them afterwards and the NPC would stay stopped for the
-      // whole town. No npcChatClosed either way: the socket is gone.
-      this._endNpcChat(newPlayer.id);
-      this._removePlayer(newPlayer);
-      this._connectedSockets.delete(socket);
-      this._socketsByPlayerID.delete(newPlayer.id);
+      // The NPC is released first, if this player was chatting. _removePlayer calls the
+      // interactable exit hooks with no try/catch, so a throw in one of them must not leave this
+      // player in _npcChatters: nothing could remove them afterwards and the NPC would stay
+      // stopped for the whole town. No npcChatClosed either way: the socket is gone.
+      //
+      // Both run inside a try/finally so that the socket bookkeeping is dropped even if one of
+      // them throws. Those two structures hold the socket object itself, and through its
+      // listeners' closures this Town, so an entry left behind outlives the player for as long
+      // as the town does and nothing can remove it. The throw is not swallowed: finally without
+      // catch still re-throws, so a genuine fault is as visible as before.
+      try {
+        this._endNpcChat(newPlayer.id);
+        this._removePlayer(newPlayer);
+      } finally {
+        this._connectedSockets.delete(socket);
+        this._socketsByPlayerID.delete(newPlayer.id);
+      }
     });
 
     // Set up a listener to route chat messages.
@@ -588,6 +606,7 @@ export default class Town {
           playerID: newPlayer.id,
           body: message.body,
           timestamp: new Date(message.dateCreated).getTime(),
+          sid: message.sid,
         });
         logChatDebug(
           `town=${this._townID} from=${newPlayer.userName} body=${preview} -> area "${conversationArea.id}", ` +
@@ -783,7 +802,12 @@ export default class Town {
     const area = this._interactables.find(
       eachArea => eachArea.id === conversationArea.id,
     ) as ConversationArea;
-    if (!area || !conversationArea.topic || area.topic) {
+    // The `as` cast above is unchecked, so the instanceof is what actually rejects an id that
+    // names a viewing or game area. Without it such a request set a stray `topic` property on
+    // that area and started a chat session for it, and `_onInteractableExit` ignores anything
+    // that is not a ConversationArea, so the session was never cleared when the area emptied:
+    // it was held, with up to MAX_MESSAGES_PER_AREA messages, for the life of the town.
+    if (!(area instanceof ConversationArea) || !conversationArea.topic || area.topic) {
       return false;
     }
     area.topic = conversationArea.topic;
@@ -865,19 +889,39 @@ export default class Town {
   /**
    * Retrieves all chat messages, optionally filtered by interactableID.
    *
-   * Conversation-area messages are never kept in the town-wide log (see the chatMessage handler), so
-   * this returns an empty list for a conversation area. Per-area history is owned by the conversation
-   * chat buffer (Task 2.8) and is populated with server-stamped messages by Task 2.10.
+   * Conversation-area messages are never kept in the town-wide log (see the chatMessage handler).
+   * For a conversation area, the current session's history comes from the conversation chat
+   * buffer instead, so a player who walks in late sees the whole conversation so far. Area chat
+   * is private to its occupants, so the history is only returned to a `requester` who is
+   * physically in the area; anyone else (or no requester) gets an empty list.
    *
    * @param interactableID optional interactableID to filter by
+   * @param requester the player asking; required to read a conversation area's history
    */
-  public getChatMessages(interactableID: string | undefined) {
+  public getChatMessages(interactableID: string | undefined, requester?: Player): ChatMessage[] {
     const conversationArea = this._findConversationArea(interactableID);
     if (conversationArea) {
+      if (!requester || !this._isPhysicallyIn(requester, conversationArea)) {
+        logChatDebug(
+          `town=${this._townID} history for area "${conversationArea.id}": REJECTED, ` +
+            `requester is not physically in the area`,
+        );
+        return [];
+      }
+      const history = this._conversationChatBuffer
+        .getMessages(conversationArea.id)
+        .map((eachMessage, index) => ({
+          author: eachMessage.author,
+          sid: eachMessage.sid ?? `${conversationArea.id}-${eachMessage.timestamp}-${index}`,
+          body: eachMessage.body,
+          dateCreated: new Date(eachMessage.timestamp),
+          interactableID: conversationArea.id,
+        }));
       logChatDebug(
-        `town=${this._townID} history for area "${conversationArea.id}": none kept in the town-wide log`,
+        `town=${this._townID} history for area "${conversationArea.id}": ${history.length} msgs ` +
+          `from the conversation chat buffer`,
       );
-      return [];
+      return history;
     }
     const filtered = this._chatMessages.filter(
       eachMessage => eachMessage.interactableID === interactableID,

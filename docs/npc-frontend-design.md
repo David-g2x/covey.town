@@ -15,8 +15,8 @@ summarize. Before this task, the only chat was the town-wide one. Messages tagge
   &lt;area&gt;".
 - Leaving the area closes the panel. The panel also closes when the session ends, which happens
   when the last occupant leaves and the topic is cleared.
-- Moving to another area remounts the panel (it is keyed by area ID), so the new area's chat
-  starts empty and never shows the old area's messages.
+- Moving to another area remounts the panel (it is keyed by area ID), so it never shows the old
+  area's messages. It loads the new area's conversation so far instead (see Task 4.1 below).
 - When the town-wide chat aside (250px) is open, the panel moves right to stay out of its way.
 
 ### Files
@@ -61,9 +61,10 @@ topic, or the other way round.
 
 The routing is in `Town.ts`'s `chatMessage` handler. A message for a conversation area is
 accepted only from a current occupant and delivered only to occupants. It is never stored in
-the town-wide log, so `GET chatMessages` returns nothing for a conversation area. Per-area
-history and clearing belong to Task 2.8 (#23). Server-stamped authors belong to Task 2.10 (#25).
-A refresh mid-session therefore shows an empty area chat until those tasks provide history.
+the town-wide log. Per-area history and clearing belong to Task 2.8 (#23). Server-stamped
+authors belong to Task 2.10 (#25). Since Task 4.1, `GET chatMessages` reads a conversation
+area's history from that per-area buffer, so a late joiner or a refresh mid-session shows the
+conversation so far.
 
 ### Tests
 
@@ -181,20 +182,22 @@ share one source of truth. Hooks in `frontend/src/hooks/useNpc.ts` (`useNpc`, `u
 - **Cancelling.** Closing the window calls `reset()`, which aborts the request through an
   `AbortController`. A `mountedRef` guard stops state updates after unmount.
 
-### The two pickers (placeholders until the backend routes exist)
+### The two pickers
 
-| Picker | Today | Later |
-| --- | --- | --- |
-| Find an Activity | Calls `POST /towns/{townID}/npcs/{npcID}/recommendation` through `useNpcRecommendation` (Task 4.10). The chat shows `recommendationPrompt(request)`, e.g. "Can you recommend an activity for me? I'm interested in: …", and the guide's reply. See Task 4.10 in `npc-backend-design.md` | Done |
-| Catch Up on a Conversation | Adds a local exchange: "Catch me up on "&lt;topic&gt;"" and `CATCH_UP_PENDING_MESSAGE` ("I can't summarize conversations just yet…"). The LLM is **not** called | `TODO(Task 3.10)`: call `POST /towns/{townID}/npcs/{npcID}/catchUp` |
+Both pickers started as placeholders; both now call their backend routes.
+
+| Picker | Today |
+| --- | --- |
+| Find an Activity | Calls `POST /towns/{townID}/npcs/{npcID}/recommendation` through `useNpcRecommendation` (Task 4.10). The chat shows `recommendationPrompt(request)`, e.g. "Can you recommend an activity for me? I'm interested in: …", and the guide's reply. See Task 4.10 in `npc-backend-design.md` |
+| Catch Up on a Conversation | Calls `POST /towns/{townID}/npcs/{npcID}/catchUp` through `useNpcCatchUp` (Task 3.10). The chat shows "Catch me up on "&lt;topic&gt;"" and the guide's structured summary. See Task 3.10 below |
 
 Catch-up does not go through `/llm/stream`, on purpose. That route has no chat history, so the
 LLM could only make a summary up.
 
-The catch-up dropdown is built from `useActiveConversationAreas()`, which gives areas with a
-topic, and their occupants' `userName`s. With no active areas, it shows the design's "There
-are no current conversations yet." copy. When the backend route lands, this list should come
-from `GET .../conversationAreas` instead, so it follows `areasServedBy`.
+The catch-up dropdown comes from `GET .../conversationAreas` (Task 3.9), so it follows
+`areasServedBy` and the config's `excludedAreas`. Each option shows
+`"<topic> · <playerNames>"`. With no active areas, it shows the design's "There are no
+current conversations yet." copy.
 
 ### Tests
 
@@ -213,11 +216,10 @@ from `GET .../conversationAreas` instead, so it follows `areasServedBy`.
    (`RecommendationRequest.interactableID`). The current picker only takes free-text interests,
    because `GET .../activities` doesn't exist yet. Add the list when it does.
 2. **Response statuses.** `RecommendationStatus` and `CatchUpStatus` (`follow_up`,
-   `town_quiet`, `turn_limit`, `rate_limited`, …) are not handled yet. Several of them have no
-   design copy, so the copy needs deciding before the UI can show them.
-3. **Area chat history after a refresh.** The area chat panel loads history from
-   `GET chatMessages`, which returns nothing for conversation areas today. It should switch to
-   the per-area buffer (Task 2.8) once that is readable from a route.
+   `town_quiet`, `turn_limit`, `rate_limited`, …) had no UI here. The `CatchUpStatus` values
+   are now handled (Task 3.10 below).
+3. ~~**Area chat history after a refresh.**~~ Resolved in Task 4.1: `GET chatMessages` now
+   reads a conversation area's history from the per-area buffer.
 
 ## Task 3.1: Town creation NPC form inputs (#39)
 
@@ -454,3 +456,47 @@ retry value uses a generic request to wait instead of inventing a duration. Netw
 failures likewise avoid claiming an exact duration unless a response was received.
 This is messaging only: the 30-second per-player policy is unchanged, including empty
 and inactive attempts. No countdown timer or automatic retry is added.
+
+## Task 4.1: Catch-up area selection and area chat history
+
+The catch-up area picker and summary were already in place from Task 2.9. They
+live in the chat window's quick actions, not in a separate tab (see "One conversation, not
+tabs" under Task 2.1). This task fills in two gaps.
+
+### Late joiners see the whole area conversation
+
+Before, a player who walked into a conversation area saw an empty chat panel, even if others
+had been talking for a while, because `GET chatMessages` returned nothing for conversation
+areas. Now the panel shows the whole conversation so far.
+
+- **Server.** `Town.getChatMessages(interactableID, requester)` returns the area's current
+  session messages from `ConversationChatBuffer.getMessages`, oldest first. Area chat stays
+  private: history goes only to a requester who is physically in the area (the same rule as
+  sending), and anyone else gets an empty list. `TownsController` passes the requesting
+  player. Buffered messages now keep the `sid` they were delivered with.
+- **No race on entry.** The panel mounts only after the server's occupancy update reaches the
+  client (`useOurConversationArea` reads server-managed `occupants`), so the server already
+  counts the player as an occupant when the history request arrives.
+- **Client.** `ChatProvider` puts the history first, then keeps any live messages that arrived
+  while it loaded, dropping duplicates by `sid`. Before, the history response replaced the
+  list and could lose those live messages. A history response that lands after the session
+  was cleared is ignored, so an ended session's messages never come back.
+- **Scope.** History covers the current session only: it starts when the topic is set and is
+  deleted when the last occupant leaves, as before.
+
+### "Tic Tac Toe 2" renamed to "Basement Dining Table 2"
+
+The starter map's "Tic Tac Toe 2" was a conversation area with a game's name, so the NPC area config excluded it and the catch-up picker never listed it. It is now named "Basement Dining
+Table 2" in `indoors.json`, kept as a conversation area, and no longer excluded. See Task 1.5
+in `npc-backend-design.md`.
+
+### Tests
+
+- `ChatProvider.test.tsx` (new): a late joiner sees the conversation so far; live messages
+  that arrived before the history are kept without duplicates; a history response after a
+  clear is ignored.
+- `Town.test.ts`: the history is returned oldest first with the original `sid`s, only for
+  that area, only to occupants, and starts empty again after the session ends.
+- `CatchUpController.test.ts`, `ActivitySnapshot.test.ts`, `NpcAreaConfig.test.ts`,
+  `TownsController.test.ts`: "Basement Dining Table 2" is served, zoned in the Basement and
+  listed for catch-up.

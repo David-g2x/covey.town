@@ -143,19 +143,16 @@ describe('NpcAreaConfig', () => {
       expect(config.npcIDs).toEqual([TOWN_GUIDE_NPC_ID]);
       expect(config.spawnZoneFor(TOWN_GUIDE_NPC_ID)).toBe('Basement');
     });
-    it('Lets the guide talk about every area in the town except the excluded one', () => {
+    it('Lets the guide talk about every area in the town', () => {
       const mapAreas = areaIDsOfMap(REAL_MAP_FILE);
       const config = loadAreaConfig(REAL_MAP_FILE, mapAreas, () => {});
-      expect([...config.areasServedBy(TOWN_GUIDE_NPC_ID)].sort()).toEqual(
-        mapAreas.filter(areaID => areaID !== 'Tic Tac Toe 2').sort(),
-      );
+      expect([...config.areasServedBy(TOWN_GUIDE_NPC_ID)].sort()).toEqual(mapAreas.sort());
     });
-    it('Excludes "Tic Tac Toe 2" from what the guide may mention, but still zones it', () => {
-      expect(areaConfigJson.excludedAreas).toEqual(['Tic Tac Toe 2']);
+    it('Serves "Basement Dining Table 2" (formerly "Tic Tac Toe 2") in the Basement', () => {
+      expect(areaConfigJson.excludedAreas).toEqual([]);
       const config = loadAreaConfig(REAL_MAP_FILE, areaIDsOfMap(REAL_MAP_FILE), () => {});
-      expect(config.areasServedBy(TOWN_GUIDE_NPC_ID)).not.toContain('Tic Tac Toe 2');
-      // still zoned, so validation stays honest about what the map contains
-      expect(config.zoneForArea('Tic Tac Toe 2')).toBe('Basement');
+      expect(config.areasServedBy(TOWN_GUIDE_NPC_ID)).toContain('Basement Dining Table 2');
+      expect(config.zoneForArea('Basement Dining Table 2')).toBe('Basement');
     });
   });
 

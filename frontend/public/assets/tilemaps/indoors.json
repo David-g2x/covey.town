@@ -506,13 +506,7 @@
                 {
                  "height":224,
                  "id":31,
-                 "name":"Tic Tac Toe 2",
-                 "properties":[
-                        {
-                         "name":"type",
-                         "type":"string",
-                         "value":"TicTacToe"
-                        }],
+                 "name":"Basement Dining Table 2",
                  "rotation":0,
                  "type":"ConversationArea",
                  "visible":true,
