@@ -13,10 +13,11 @@ import {
   excerptCatchUpWindow,
   serializeCatchUpTranscript,
 } from './CatchUpPrompt';
-import { DEFAULT_TIMEOUT_MS, StreamReply, streamClaudeReply } from './ClaudeClient';
+import { StreamReply, streamClaudeReply } from './ClaudeClient';
 import {
   CATCH_UP_BULLET_KINDS,
   CATCH_UP_COOLDOWN_MS,
+  CATCH_UP_TIMEOUT_MS,
   MAX_CATCH_UP_BULLETS,
   MAX_CATCH_UP_BULLET_LENGTH,
   MAX_CATCH_UP_REPLY_LENGTH,
@@ -167,7 +168,7 @@ export default class CatchUpService {
     {
       now = Date.now(),
       streamReply = streamClaudeReply,
-      timeoutMs = DEFAULT_TIMEOUT_MS,
+      timeoutMs = CATCH_UP_TIMEOUT_MS,
     }: { now?: number; streamReply?: StreamReply; timeoutMs?: number } = {},
   ): Promise<CatchUpResponse> {
     const startedAt = this._clock();
@@ -223,9 +224,10 @@ export default class CatchUpService {
     };
     if (window.messages.length === 0) return withRetry({ ...metadata, status: 'nothing_missed' });
     try {
-      const deadline = performance.now() + Math.min(timeoutMs, DEFAULT_TIMEOUT_MS);
+      const deadline = performance.now() + Math.min(timeoutMs, CATCH_UP_TIMEOUT_MS);
       // Long transcripts are cut to fit (Task 4.4); only authors the LLM can see may be credited
-      const excerpt = excerptCatchUpWindow(window);
+      const excerpt = excerptCatchUpWindow(area.topic, window);
+      if (excerpt.messages.length === 0) throw new Error('Newest message too large to summarize');
       const transcript = serializeCatchUpTranscript(area.topic, excerpt);
       const authors = new Set(excerpt.messages.map(message => message.author));
       const raw = await collectReply(

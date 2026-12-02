@@ -56,36 +56,6 @@ export function cutText(text: string, maxLength: number = MAX_TRANSCRIPT_MESSAGE
   return text.length <= maxLength ? text : `${text.slice(0, maxLength - 1).trimEnd()}…`;
 }
 
-/**
- * Fits a catch-up window into the transcript sent to the LLM (Task 4.4): cuts each message body
- * to `maxMessageLength` characters, then keeps the most recent messages whose serialized size fits
- * in `maxLength` characters. The newest message is always kept, since a cut message always fits.
- * Author names are never cut, because the reply's attribution is checked against them.
- */
-export function excerptCatchUpWindow(
-  window: Pick<CatchUpWindow, 'messages'>,
-  {
-    maxMessageLength = MAX_TRANSCRIPT_MESSAGE_LENGTH,
-    maxLength = MAX_TRANSCRIPT_LENGTH,
-  }: { maxMessageLength?: number; maxLength?: number } = {},
-): CatchUpExcerpt {
-  const kept: TranscriptMessage[] = [];
-  let used = 0;
-  for (let i = window.messages.length - 1; i >= 0; i--) {
-    const { author, body } = window.messages[i];
-    const message = { author, body: cutText(body, maxMessageLength) };
-    // Counted as serialized, including the comma between messages, so escapes count too
-    const size = JSON.stringify(message).length + 1;
-    if (kept.length > 0 && used + size > maxLength) {
-      break;
-    }
-    kept.push(message);
-    used += size;
-  }
-  kept.reverse();
-  return { messages: kept, omittedCount: window.messages.length - kept.length };
-}
-
 /** The transcript sent to the LLM as the user turn; the topic is cut like a message body */
 export function serializeCatchUpTranscript(topic: string, excerpt: CatchUpExcerpt): string {
   return JSON.stringify({
@@ -93,4 +63,40 @@ export function serializeCatchUpTranscript(topic: string, excerpt: CatchUpExcerp
     ...(excerpt.omittedCount > 0 ? { omittedEarlierMessages: excerpt.omittedCount } : {}),
     messages: excerpt.messages,
   });
+}
+
+/**
+ * Fits a catch-up window into the transcript sent to the LLM (Task 4.4): cuts each message body
+ * to `maxMessageLength` characters, then keeps the most recent messages for which the whole
+ * serialized transcript, topic included, fits in `maxLength` characters. Author names are never
+ * cut, because the reply's attribution is checked against them, so no messages are kept if the
+ * newest one's author name is too long to fit.
+ */
+export function excerptCatchUpWindow(
+  topic: string,
+  window: Pick<CatchUpWindow, 'messages'>,
+  {
+    maxMessageLength = MAX_TRANSCRIPT_MESSAGE_LENGTH,
+    maxLength = MAX_TRANSCRIPT_LENGTH,
+  }: { maxMessageLength?: number; maxLength?: number } = {},
+): CatchUpExcerpt {
+  const kept: TranscriptMessage[] = [];
+  // Everything but the messages, with the largest possible omitted count
+  let used = serializeCatchUpTranscript(topic, {
+    messages: [],
+    omittedCount: window.messages.length,
+  }).length;
+  for (let i = window.messages.length - 1; i >= 0; i--) {
+    const { author, body } = window.messages[i];
+    const message = { author, body: cutText(body, maxMessageLength) };
+    // Counted as serialized, including the comma between messages, so escapes count too
+    const size = JSON.stringify(message).length + 1;
+    if (used + size > maxLength) {
+      break;
+    }
+    kept.push(message);
+    used += size;
+  }
+  kept.reverse();
+  return { messages: kept, omittedCount: window.messages.length - kept.length };
 }

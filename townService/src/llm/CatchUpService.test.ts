@@ -13,6 +13,7 @@ import CatchUpService, { CatchUpSource } from './CatchUpService';
 import { DEFAULT_TIMEOUT_MS, StreamReply } from './ClaudeClient';
 import {
   CATCH_UP_COOLDOWN_MS,
+  CATCH_UP_TIMEOUT_MS,
   MAX_CATCH_UP_BULLETS,
   MAX_CATCH_UP_BULLET_LENGTH,
   MAX_CATCH_UP_REPLY_LENGTH,
@@ -103,17 +104,24 @@ describe('CatchUpService (mocked LLM only)', () => {
   });
 
   describe('Transcript truncation (Task 4.4)', () => {
-    const sentTranscript = () => JSON.parse(streamReply.mock.calls[0][1][0].content);
+    const sentContent = () => streamReply.mock.calls[0][1][0].content;
 
     it('Sends a long conversation cut to fit, newest messages kept', async () => {
+      area.topic = 't'.repeat(2000);
       addMessage(1100, 'x'.repeat(5000), 'Sam');
       for (let i = 0; i < 100; i++) addMessage(1200 + i, `${i} ${'y'.repeat(400)}`);
       await request();
-      const transcript = sentTranscript();
-      expect(JSON.stringify(transcript.messages).length).toBeLessThanOrEqual(MAX_TRANSCRIPT_LENGTH);
+      expect(sentContent().length).toBeLessThanOrEqual(MAX_TRANSCRIPT_LENGTH);
+      const transcript = JSON.parse(sentContent());
       expect(transcript.messages[transcript.messages.length - 1].body).toMatch(/^99 /);
       expect(transcript.omittedEarlierMessages).toBe(101 - transcript.messages.length);
       expect(transcript.messages.map((m: { author: string }) => m.author)).not.toContain('Sam');
+    });
+
+    it('Does not call the LLM when even the newest message is too large to send', async () => {
+      addMessage(1500, 'hi', 'n'.repeat(MAX_TRANSCRIPT_LENGTH));
+      expect(await request()).toMatchObject({ status: 'llm_unavailable', bullets: [] });
+      expect(streamReply).not.toHaveBeenCalled();
     });
 
     it('Does not accept credit for an author whose messages were left out', async () => {
@@ -612,16 +620,26 @@ describe('CatchUpService (mocked LLM only)', () => {
     expect(streamReply).toHaveBeenCalledTimes(3);
   });
 
+  it('Gives a summary longer than other LLM calls, but less than the cooldown', async () => {
+    addMessage(1500);
+    await request();
+    const timeoutMs = streamReply.mock.calls[0][2]?.timeoutMs;
+    expect(timeoutMs).toBeGreaterThan(DEFAULT_TIMEOUT_MS);
+    expect(timeoutMs).toBeLessThanOrEqual(CATCH_UP_TIMEOUT_MS);
+    expect(CATCH_UP_TIMEOUT_MS).toBeLessThan(CATCH_UP_COOLDOWN_MS);
+  });
+
   it.each(['silent', 'trickle'])(
-    'Stops at five seconds for a %s stream that ignores abort',
+    'Stops at the catch-up deadline for a %s stream that ignores abort',
     async mode => {
+      const timeoutSec = CATCH_UP_TIMEOUT_MS / MILLISECONDS_PER_SECOND;
       jest.useFakeTimers();
       try {
         addMessage(1500);
         let finished = false;
         streamReply = jest.fn<ReturnType<StreamReply>, Parameters<StreamReply>>(
           async function* slow() {
-            for (let i = 0; i < 10 && !finished; i += 1) {
+            for (let i = 0; i < 2 * timeoutSec && !finished; i += 1) {
               // eslint-disable-next-line no-await-in-loop
               await new Promise(resolve => {
                 setTimeout(resolve, MILLISECONDS_PER_SECOND);
@@ -631,7 +649,7 @@ describe('CatchUpService (mocked LLM only)', () => {
           },
         );
         const result = request();
-        for (let i = 0; i < DEFAULT_TIMEOUT_MS / MILLISECONDS_PER_SECOND; i += 1) {
+        for (let i = 0; i < timeoutSec; i += 1) {
           elapsedMs += MILLISECONDS_PER_SECOND;
           jest.advanceTimersByTime(MILLISECONDS_PER_SECOND);
           // Drain async-generator microtasks between each fake tick.
@@ -641,7 +659,7 @@ describe('CatchUpService (mocked LLM only)', () => {
         expect(await result).toMatchObject({
           status: 'llm_unavailable',
           bullets: [],
-          retryAfterSec: (CATCH_UP_COOLDOWN_MS - DEFAULT_TIMEOUT_MS) / MILLISECONDS_PER_SECOND,
+          retryAfterSec: COOLDOWN_SEC - timeoutSec,
         });
         expect(streamReply.mock.calls[0][2]?.signal?.aborted).toBe(true);
         // Release the deliberately uncooperative fake before restoring real timers.

@@ -26,7 +26,9 @@ describe('cutText', () => {
 
 describe('excerptCatchUpWindow', () => {
   it('keeps a short window whole, with only authors and bodies', () => {
-    expect(excerptCatchUpWindow({ messages: [message('hi'), message('hey', 'Sam')] })).toEqual({
+    expect(
+      excerptCatchUpWindow('Demo', { messages: [message('hi'), message('hey', 'Sam')] }),
+    ).toEqual({
       messages: [
         { author: 'Alex', body: 'hi' },
         { author: 'Sam', body: 'hey' },
@@ -36,45 +38,57 @@ describe('excerptCatchUpWindow', () => {
   });
 
   it('cuts each long message body', () => {
-    const { messages } = excerptCatchUpWindow({ messages: [message('a'.repeat(5000))] });
+    const { messages } = excerptCatchUpWindow('Demo', { messages: [message('a'.repeat(5000))] });
     expect(messages[0].body).toHaveLength(MAX_TRANSCRIPT_MESSAGE_LENGTH);
     expect(messages[0].body.endsWith('…')).toBe(true);
   });
 
   it('never cuts author names, which the reply is checked against', () => {
     const longName = 'n'.repeat(MAX_TRANSCRIPT_MESSAGE_LENGTH + 10);
-    expect(excerptCatchUpWindow({ messages: [message('hi', longName)] }).messages[0].author).toBe(
-      longName,
-    );
+    expect(
+      excerptCatchUpWindow('Demo', { messages: [message('hi', longName)] }).messages[0].author,
+    ).toBe(longName);
   });
 
   it('keeps the most recent messages that fit, dropping the oldest', () => {
     const messages = ['one', 'two', 'three', 'four'].map(body => message(body));
-    // Each serialized message here is about 30 characters
-    const excerpt = excerptCatchUpWindow({ messages }, { maxLength: 70 });
+    // The topic and omitted count take 58 characters, and each message here about 33
+    const excerpt = excerptCatchUpWindow('Demo', { messages }, { maxLength: 130 });
     expect(excerpt.messages.map(m => m.body)).toEqual(['three', 'four']);
     expect(excerpt.omittedCount).toBe(2);
   });
 
-  it('always keeps the newest message', () => {
-    const excerpt = excerptCatchUpWindow(
-      { messages: [message('old'), message('newest')] },
-      {
-        maxLength: 1,
-      },
-    );
-    expect(excerpt.messages.map(m => m.body)).toEqual(['newest']);
-    expect(excerpt.omittedCount).toBe(1);
+  it('keeps nothing when even the newest message does not fit', () => {
+    const messages = [message('old'), message('newest', 'n'.repeat(MAX_TRANSCRIPT_LENGTH))];
+    expect(excerptCatchUpWindow('Demo', { messages })).toEqual({ messages: [], omittedCount: 2 });
   });
 
-  it(`keeps the serialized messages within ${MAX_TRANSCRIPT_LENGTH} characters`, () => {
-    // 500 pasted messages of 2,000 characters, with quotes that grow when escaped
-    const messages = Array.from({ length: 500 }, (_, i) => message(`${i} ${'"'.repeat(2000)}`));
-    const excerpt = excerptCatchUpWindow({ messages });
-    expect(JSON.stringify(excerpt.messages).length).toBeLessThanOrEqual(MAX_TRANSCRIPT_LENGTH);
-    expect(excerpt.messages[excerpt.messages.length - 1].body.startsWith('499 ')).toBe(true);
-    expect(excerpt.omittedCount + excerpt.messages.length).toBe(500);
-    expect(excerpt.omittedCount).toBeGreaterThan(0);
+  it.each([
+    ['a short topic', 'Demo'],
+    ['a long topic that grows when escaped', '"'.repeat(2000)],
+  ])(
+    `keeps the whole transcript within ${MAX_TRANSCRIPT_LENGTH} characters with %s`,
+    (_, topic) => {
+      // 500 pasted messages of 2,000 characters, with quotes that grow when escaped
+      const messages = Array.from({ length: 500 }, (_unused, i) =>
+        message(`${i} ${'"'.repeat(2000)}`),
+      );
+      const excerpt = excerptCatchUpWindow(topic, { messages });
+      expect(serializeCatchUpTranscript(topic, excerpt).length).toBeLessThanOrEqual(
+        MAX_TRANSCRIPT_LENGTH,
+      );
+      expect(excerpt.messages[excerpt.messages.length - 1].body.startsWith('499 ')).toBe(true);
+      expect(excerpt.omittedCount + excerpt.messages.length).toBe(500);
+      expect(excerpt.omittedCount).toBeGreaterThan(0);
+    },
+  );
+
+  it('counts the topic and omitted count toward the limit at every size', () => {
+    const messages = Array.from({ length: 20 }, (_, i) => message(`message ${i}`));
+    for (let maxLength = 100; maxLength < 1000; maxLength++) {
+      const excerpt = excerptCatchUpWindow('Demo', { messages }, { maxLength });
+      expect(serializeCatchUpTranscript('Demo', excerpt).length).toBeLessThanOrEqual(maxLength);
+    }
   });
 });
 
