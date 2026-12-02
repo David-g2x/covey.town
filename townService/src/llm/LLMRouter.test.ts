@@ -2,11 +2,13 @@ import Express from 'express';
 import * as http from 'http';
 import { mock } from 'jest-mock-extended';
 import { AddressInfo } from 'net';
+import Player from '../lib/Player';
 import TownsStore from '../lib/TownsStore';
 import { createPlayerForTesting } from '../TestUtils';
 import ConversationArea from '../town/ConversationArea';
 import buildActivitySnapshot from '../town/npc/ActivitySnapshot';
 import NpcAreaConfig, { TOWN_GUIDE_NPC_ID } from '../town/npc/NpcAreaConfig';
+import { MAX_NPC_TURNS, TURN_LIMIT_MESSAGE } from '../town/npc/NpcTurnLimiter';
 import Town from '../town/Town';
 import { TownEmitter } from '../types/CoveyTownSocket';
 import { ChatMessage, ClaudeError, StreamReply } from './ClaudeClient';
@@ -94,6 +96,7 @@ describe('parseMessages', () => {
 describe('LLM router', () => {
   let server: http.Server;
   let town: Town;
+  let player: Player;
   let calls: { system: string; messages: ChatMessage[] }[];
 
   async function startServer(streamReply: StreamReply): Promise<number> {
@@ -151,7 +154,7 @@ describe('LLM router', () => {
       name: 'Pixel',
       personality: 'witty-sidekick',
     });
-    const player = createPlayerForTesting();
+    player = createPlayerForTesting();
     jest
       .spyOn(town, 'getPlayerBySessionToken')
       .mockImplementation(token => (token === SESSION_TOKEN ? player : undefined));
@@ -289,5 +292,59 @@ describe('LLM router', () => {
     expect(parseSSE(res.body)).toEqual([
       { event: 'error', data: { message: FALLBACK_MESSAGE, timedOut: false } },
     ]);
+  });
+  describe('turn cap', () => {
+    const hi = { messages: [{ role: 'user', content: 'hi' }] };
+
+    it(`answers ${MAX_NPC_TURNS} messages, then ends with turn_limit without calling the LLM`, async () => {
+      const port = await startServer(async function* reply() {
+        yield 'Hello!';
+      });
+      for (let i = 0; i < MAX_NPC_TURNS; i++) {
+        // eslint-disable-next-line no-await-in-loop
+        const res = await post(port, hi);
+        expect(parseSSE(res.body)).toContainEqual({ event: 'done', data: {} });
+      }
+      const res = await post(port, hi);
+
+      expect(res.status).toBe(200);
+      expect(parseSSE(res.body)).toEqual([
+        { event: 'turn_limit', data: { message: TURN_LIMIT_MESSAGE } },
+      ]);
+      expect(calls).toHaveLength(MAX_NPC_TURNS);
+      expect(town.npcTurnsUsed(player.id)).toBe(MAX_NPC_TURNS);
+    });
+
+    it('counts a turn the guide answered', async () => {
+      const port = await startServer(async function* reply() {
+        yield 'Hello!';
+      });
+      await post(port, hi);
+      expect(town.npcTurnsUsed(player.id)).toBe(1);
+    });
+
+    it('gives the turn back when the reply fails', async () => {
+      const port = await startServer(async function* reply() {
+        yield 'partial';
+        throw new ClaudeError('too slow', { timedOut: true });
+      });
+      await post(port, hi);
+      expect(town.npcTurnsUsed(player.id)).toBe(0);
+    });
+
+    it('gives the turn back when the reply is empty', async () => {
+      // eslint-disable-next-line @typescript-eslint/no-empty-function
+      const port = await startServer(async function* reply() {});
+      await post(port, hi);
+      expect(town.npcTurnsUsed(player.id)).toBe(0);
+    });
+
+    it('does not take a turn for an invalid request', async () => {
+      const port = await startServer(async function* reply() {
+        yield 'unused';
+      });
+      await post(port, { messages: [] });
+      expect(town.npcTurnsUsed(player.id)).toBe(0);
+    });
   });
 });

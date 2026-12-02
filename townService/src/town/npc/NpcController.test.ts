@@ -4,6 +4,7 @@ import InvalidParametersError from '../../lib/InvalidParametersError';
 import Player from '../../lib/Player';
 import TownsStore from '../../lib/TownsStore';
 import { ChatMessage, StreamReply } from '../../llm/ClaudeClient';
+import { FALLBACK_MESSAGE } from '../../llm/LLMRouter';
 import { TOWN_QUIET_MESSAGE } from '../../llm/RecommendationService';
 import { extractSessionToken, mockPlayer } from '../../TestUtils';
 import { TownEmitter } from '../../types/CoveyTownSocket';
@@ -11,6 +12,7 @@ import ConversationArea from '../ConversationArea';
 import Town from '../Town';
 import { TownsController } from '../TownsController';
 import { TOWN_GUIDE_NPC_ID } from './NpcAreaConfig';
+import { MAX_NPC_TURNS, TURN_LIMIT_MESSAGE } from './NpcTurnLimiter';
 import { NpcController } from './NpcController';
 
 const REPLY = 'Foyer Table 1 in the Foyer is talking about music right now!';
@@ -118,6 +120,48 @@ describe('NpcController', () => {
       expect(calls).toHaveLength(1);
       expect(calls[0].system).toContain('"Pixel"');
       expect(calls[0].messages).toEqual([{ role: 'user', content: 'I like music' }]);
+    });
+    describe('turn cap', () => {
+      const ask = () =>
+        controller.recommendActivity(town.townID, TOWN_GUIDE_NPC_ID, sessionToken, {
+          interests: 'music',
+        });
+
+      it(`Answers ${MAX_NPC_TURNS} requests, then says the conversation is over`, async () => {
+        startMusicConversation();
+        for (let i = 0; i < MAX_NPC_TURNS; i++) {
+          // eslint-disable-next-line no-await-in-loop
+          expect((await ask()).status).toBe('ok');
+        }
+        expect(await ask()).toEqual({ status: 'turn_limit', text: TURN_LIMIT_MESSAGE });
+        expect(calls).toHaveLength(MAX_NPC_TURNS);
+      });
+
+      it('Shares the count with free chat', async () => {
+        for (let i = 0; i < MAX_NPC_TURNS - 1; i++) {
+          town.takeNpcTurn(player.id);
+        }
+        expect((await ask()).status).toBe('town_quiet');
+        expect((await ask()).status).toBe('turn_limit');
+      });
+
+      it('Gives the turn back when the guide is unavailable', async () => {
+        startMusicConversation();
+        // eslint-disable-next-line require-yield
+        controller = new NpcController(async function* failing() {
+          throw new Error('Claude is down');
+        });
+        jest.spyOn(console, 'error').mockImplementation(() => {});
+        expect(await ask()).toEqual({ status: 'llm_unavailable', text: FALLBACK_MESSAGE });
+        expect(town.npcTurnsUsed(player.id)).toBe(0);
+      });
+
+      it('Does not take a turn for a rejected request', async () => {
+        await expect(
+          controller.recommendActivity(town.townID, 'not-an-npc', sessionToken, {}),
+        ).rejects.toThrow(InvalidParametersError);
+        expect(town.npcTurnsUsed(player.id)).toBe(0);
+      });
     });
   });
 });

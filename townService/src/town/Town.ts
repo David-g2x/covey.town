@@ -38,6 +38,7 @@ import Npc from './Npc';
 import facingDirection from './NpcFacing';
 import NpcPatrol, { defaultNpcWaypoints, NPC_PATROL_SPEED, NPC_PATROL_PAUSE_MS } from './NpcPatrol';
 import NpcAreaConfig, { fallbackAreaConfig, loadAreaConfig } from './npc/NpcAreaConfig';
+import NpcTurnLimiter, { RefundTurn } from './npc/NpcTurnLimiter';
 import { resolveNpcConfig } from './NpcConfig';
 import ViewingArea from './ViewingArea';
 
@@ -176,6 +177,9 @@ export default class Town {
    * NPC restarts the patrol only for a town that was actually patrolling.
    */
   private _npcPatrolWasRunningBeforeChat = false;
+
+  /** Each player's turns in their current conversation with the guide (the 8-turn cap) */
+  private _npcTurns = new NpcTurnLimiter();
 
   /** Area-to-zone map for this town's tilemap; replaced by initializeFromMap */
   private _npcAreaConfig: NpcAreaConfig = fallbackAreaConfig([]);
@@ -377,6 +381,20 @@ export default class Town {
   }
 
   /**
+   * Takes one of a player's turns with the guide, for a message it is about to answer. The count
+   * starts over whenever the player's chat with the guide starts or ends.
+   *
+   * @param playerID the player sending the message
+   * @returns a function that gives the turn back if the guide fails to answer, or undefined if
+   *          the player has used all their turns in this conversation
+   */
+  public takeNpcTurn(playerID: PlayerID): RefundTurn | undefined {
+    return this._npcTurns.takeTurn(playerID);
+  }
+
+  /** How many turns a player has used in their current conversation with the guide */
+  public npcTurnsUsed(playerID: PlayerID): number {
+    return this._npcTurns.turnsUsed(playerID);
    * How many entries the two socket structures hold. Read-only, and only for the Task 4.8 memory
    * audit tests: both must be back to 0 once every player has disconnected. Nothing in the server
    * reads this.
@@ -432,6 +450,8 @@ export default class Town {
     }
     const isFirstChatter = this._npcChatters.size === 0;
     this._npcChatters.add(player.id);
+    // A new chat window is a new conversation, with all its turns
+    this._npcTurns.reset(player.id);
     if (isFirstChatter) {
       this._npcPatrolWasRunningBeforeChat = this._npcPatrolTimer !== undefined;
       this.stopNpcPatrol();
@@ -487,6 +507,8 @@ export default class Town {
    * @returns true if that player had been chatting
    */
   private _endNpcChat(playerID: PlayerID): boolean {
+    // Also forgets the turns of a player who leaves the town, so the count can not build up
+    this._npcTurns.reset(playerID);
     if (!this._npcChatters.delete(playerID)) {
       return false;
     }
@@ -968,6 +990,7 @@ export default class Town {
     // Cleared before the sockets are disconnected: otherwise the last disconnecting chatter's
     // _endNpcChat would start the patrol timer again on a town that is closing.
     this._npcChatters.clear();
+    this._npcTurns.clear();
     this._npcPatrolWasRunningBeforeChat = false;
     this.stopNpcPatrol();
     this._broadcastEmitter.emit('townClosing');

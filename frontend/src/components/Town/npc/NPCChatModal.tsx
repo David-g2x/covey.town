@@ -156,10 +156,15 @@ export default function NPCChatModal({
   const townController = useTownController();
   const npc = useNpc();
   const isOpen = useNpcChatOpen() && npc !== undefined;
-  const { messages, isStreaming, send, addLocalExchange, addExchange, reset } = useNpcChatStream(
-    townController,
-    streamOptions,
-  );
+  const {
+    messages,
+    isStreaming,
+    turnLimitReached: streamTurnLimitReached,
+    send,
+    addLocalExchange,
+    addExchange,
+    reset,
+  } = useNpcChatStream(townController, streamOptions);
   const [view, setView] = useState<NpcChatView>('chat');
   const [draft, setDraft] = useState('');
   const catchUp = useNpcCatchUp(townController, npc?.id, isOpen, addLocalExchange);
@@ -168,6 +173,8 @@ export default function NPCChatModal({
     addLocalExchange,
   });
   const busy = isStreaming || catchUp.pending || recommendation.pending;
+  // The player used all their turns: the guide only offers to start a new conversation
+  const turnLimitReached = streamTurnLimitReached || recommendation.turnLimitReached;
   // The panel's own scroll area; scrolled directly so the page around the map never moves
   const feedScrollRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -209,6 +216,19 @@ export default function NPCChatModal({
 
   const close = useCallback(() => townController.closeNpcChat(), [townController]);
 
+  /**
+   * Starts a new conversation after the turn cap. Ending and restarting the chat is also what
+   * gives the player their turns back on the server. The close and reopen can be batched into one
+   * render, so the window is reset here rather than by the effect that resets it on close.
+   */
+  const startOver = () => {
+    townController.closeNpcChat();
+    townController.openNpcChat();
+    reset();
+    setView('chat');
+    setDraft('');
+  };
+
   // Escape closes the chat wherever focus is, since opening it with E leaves focus on the game.
   // The exception is typing in a text field outside the panel (e.g. a conversation-area chat),
   // which may use Escape for itself.
@@ -232,7 +252,7 @@ export default function NPCChatModal({
 
   const sendDraft = (event: React.FormEvent) => {
     event.preventDefault();
-    if (draft.trim() && !busy) {
+    if (draft.trim() && !busy && !turnLimitReached) {
       const topic = catchUpTopic(draft);
       if (topic !== undefined) {
         recommendation.dismissFollowUp();
@@ -330,6 +350,7 @@ export default function NPCChatModal({
               colorScheme='cyan'
               justifyContent='flex-start'
               aria-pressed={view === 'activity'}
+              isDisabled={turnLimitReached}
               onClick={() => setView('activity')}>
               Find an Activity
             </Button>
@@ -340,6 +361,7 @@ export default function NPCChatModal({
               colorScheme='cyan'
               justifyContent='flex-start'
               aria-pressed={view === 'catch-up'}
+              isDisabled={turnLimitReached}
               onClick={() => setView('catch-up')}>
               Catch Up on a Conversation
             </Button>
@@ -353,7 +375,16 @@ export default function NPCChatModal({
       </Box>
 
       <Flex direction='column' align='center' borderTopWidth='1px' px={3} pt={2} pb={1}>
-        {view === 'chat' ? (
+        {turnLimitReached ? (
+          <Flex width='100%' direction='column' align='center' gap={1}>
+            <Text fontSize='xs' color='gray.600'>
+              This conversation has reached its limit.
+            </Text>
+            <Button size='sm' colorScheme='blue' onClick={startOver}>
+              Start over
+            </Button>
+          </Flex>
+        ) : view === 'chat' ? (
           <form onSubmit={sendDraft} style={{ width: '100%' }} aria-label='Message the guide'>
             <Flex gap={2}>
               <Input

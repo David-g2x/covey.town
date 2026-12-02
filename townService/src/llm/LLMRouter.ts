@@ -1,6 +1,8 @@
 import Express from 'express';
+import Player from '../lib/Player';
 import TownsStore from '../lib/TownsStore';
 import buildActivitySnapshot from '../town/npc/ActivitySnapshot';
+import { TURN_LIMIT_MESSAGE } from '../town/npc/NpcTurnLimiter';
 import Town from '../town/Town';
 import { ChatMessage, ClaudeError, StreamReply, streamClaudeReply } from './ClaudeClient';
 import { buildSystemPrompt } from './PromptBuilder';
@@ -40,17 +42,18 @@ export function parseMessages(body: unknown): ChatMessage[] | string {
 }
 
 /**
- * The town the request names, if it comes from a player in that town, so only they can use the
- * LLM; undefined otherwise
+ * The town the request names and the player sending it, if that player is in the town, so only
+ * they can use the LLM; undefined otherwise
  */
-function townOfPlayer(req: Express.Request): Town | undefined {
+function playerInTown(req: Express.Request): { town: Town; player: Player } | undefined {
   const townID = (req.body as { townID?: unknown } | undefined)?.townID;
   const sessionToken = req.header('X-Session-Token');
   if (typeof townID !== 'string' || !sessionToken) {
     return undefined;
   }
   const town = TownsStore.getInstance().getTownByID(townID);
-  return town?.getPlayerBySessionToken(sessionToken) ? town : undefined;
+  const player = town?.getPlayerBySessionToken(sessionToken);
+  return town && player ? { town, player } : undefined;
 }
 
 /**
@@ -74,6 +77,11 @@ function sendEvent(res: Express.Response, event: string, data: unknown) {
  * from that town's NPC config (name and personality) and its live activities.
  * Responds with a text/event-stream of `token` events ({ token }), ending with either a `done`
  * event or an `error` event ({ message }) carrying a fallback message to show the player.
+ *
+ * Each message the guide answers is one of the player's MAX_NPC_TURNS turns in this conversation
+ * (see NpcTurnLimiter). Once they are used up, the stream is a single `turn_limit` event
+ * ({ message }) and the LLM is not called. A reply that fails or comes back empty gives its turn
+ * back.
  */
 export default function createLLMRouter(
   streamReply: StreamReply = streamClaudeReply,
@@ -81,8 +89,8 @@ export default function createLLMRouter(
   const router = Express.Router();
 
   router.post('/stream', async (req, res) => {
-    const town = townOfPlayer(req);
-    if (!town) {
+    const sender = playerInTown(req);
+    if (!sender) {
       res.status(400).json({ message: 'Invalid values specified' });
       return;
     }
@@ -93,7 +101,7 @@ export default function createLLMRouter(
       return;
     }
 
-    const systemPrompt = systemPromptFor(town);
+    const { town, player } = sender;
 
     res.status(200).set({
       'Content-Type': 'text/event-stream',
@@ -103,18 +111,32 @@ export default function createLLMRouter(
     });
     res.flushHeaders();
 
+    const refundTurn = town.takeNpcTurn(player.id);
+    if (!refundTurn) {
+      sendEvent(res, 'turn_limit', { message: TURN_LIMIT_MESSAGE });
+      res.end();
+      return;
+    }
+
     // Stop paying for tokens nobody will read if the client disconnects mid-reply
     const abortController = new AbortController();
     res.on('close', () => abortController.abort());
 
+    let answered = false;
     try {
-      for await (const token of streamReply(systemPrompt, messages, {
+      for await (const token of streamReply(systemPromptFor(town), messages, {
         signal: abortController.signal,
       })) {
         sendEvent(res, 'token', { token });
+        answered = answered || token.length > 0;
       }
       sendEvent(res, 'done', {});
+      if (!answered) {
+        refundTurn();
+      }
     } catch (err) {
+      // The player never got a full reply, so the message does not use up a turn
+      refundTurn();
       if (!abortController.signal.aborted) {
         // eslint-disable-next-line no-console
         console.error('LLM stream failed:', (err as Error).message);

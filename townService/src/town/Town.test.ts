@@ -2182,6 +2182,61 @@ describe('Town', () => {
       });
     });
 
+    describe('turn counts (Task 4.3)', () => {
+      function useTurns(who: Player, count: number): void {
+        for (let i = 0; i < count; i++) {
+          expect(town.takeNpcTurn(who.id)).toBeDefined();
+        }
+      }
+
+      beforeEach(() => {
+        alice.moveTo(nearNpc.x, nearNpc.y);
+        bob.moveTo(nearNpc.x, nearNpc.y);
+      });
+
+      it('Gives a player all their turns when their chat starts', () => {
+        useTurns(alicePlayer, 3);
+        chatStarted(alice);
+        expect(town.npcTurnsUsed(alicePlayer.id)).toBe(0);
+      });
+
+      it('Keeps the count when a player who is already chatting starts again', () => {
+        chatStarted(alice);
+        useTurns(alicePlayer, 3);
+        chatStarted(alice);
+        expect(town.npcTurnsUsed(alicePlayer.id)).toBe(3);
+      });
+
+      it.each(['npcChatEnded', 'walk away', 'disconnect'])(
+        'Starts the count over when the chat ends (%s)',
+        how => {
+          chatStarted(alice);
+          useTurns(alicePlayer, 3);
+          if (how === 'npcChatEnded') chatEnded(alice);
+          else if (how === 'walk away') alice.moveTo(farFromNpc.x, farFromNpc.y);
+          else getEventListener(alice.socket, 'disconnect')('transport close');
+          expect(town.npcTurnsUsed(alicePlayer.id)).toBe(0);
+        },
+      );
+
+      it('Counts each player separately', () => {
+        chatStarted(alice);
+        chatStarted(bob);
+        useTurns(alicePlayer, 8);
+        expect(town.takeNpcTurn(alicePlayer.id)).toBeUndefined();
+        expect(town.takeNpcTurn(bobPlayer.id)).toBeDefined();
+        chatEnded(bob);
+        expect(town.npcTurnsUsed(alicePlayer.id)).toBe(8);
+      });
+
+      it('Forgets every count when the town closes', () => {
+        chatStarted(alice);
+        useTurns(alicePlayer, 2);
+        town.disconnectAllPlayers();
+        expect(town.npcTurnsUsed(alicePlayer.id)).toBe(0);
+      });
+    });
+
     describe('ending a chat', () => {
       beforeEach(() => {
         town.startNpcPatrol();

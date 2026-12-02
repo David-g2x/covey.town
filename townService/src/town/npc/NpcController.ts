@@ -4,6 +4,7 @@ import CoveyTownsStore from '../../lib/TownsStore';
 import { StreamReply, streamClaudeReply } from '../../llm/ClaudeClient';
 import recommendActivity from '../../llm/RecommendationService';
 import { RecommendationRequest, RecommendationResponse } from '../../types/CoveyTownSocket';
+import { TURN_LIMIT_MESSAGE } from './NpcTurnLimiter';
 
 /**
  * Routes for asking a town's AI Town Guide for help
@@ -31,7 +32,11 @@ export class NpcController extends Controller {
    * The reply's `status` says what the guide did: 'ok' recommends `activity`, 'follow_up' asks
    * whether `activity` would do instead of what the player asked for (send the player's reply
    * with `isFollowUp` set), 'town_quiet' means nothing is happening, 'no_longer_active' means
-   * the picked activity has ended, and 'llm_unavailable' carries a fallback message.
+   * the picked activity has ended, 'llm_unavailable' carries a fallback message, and
+   * 'turn_limit' means the player has used all their turns in this conversation.
+   *
+   * Each request is one of the player's turns with the guide, shared with free chat (see
+   * NpcTurnLimiter). An 'llm_unavailable' reply gives its turn back.
    *
    * @param townID town the player is in
    * @param npcID the guide to ask
@@ -48,13 +53,25 @@ export class NpcController extends Controller {
     @Body() requestBody: RecommendationRequest,
   ): Promise<RecommendationResponse> {
     const town = this._townsStore.getTownByID(townID);
-    if (
-      !town ||
-      !town.getPlayerBySessionToken(sessionToken) ||
-      !town.npcAreaConfig.npcIDs.includes(npcID)
-    ) {
+    const player = town?.getPlayerBySessionToken(sessionToken);
+    if (!town || !player || !town.npcAreaConfig.npcIDs.includes(npcID)) {
       throw new InvalidParametersError('Invalid values specified');
     }
-    return recommendActivity(town, requestBody, { streamReply: this._streamReply });
+    const refundTurn = town.takeNpcTurn(player.id);
+    if (!refundTurn) {
+      return { status: 'turn_limit', text: TURN_LIMIT_MESSAGE };
+    }
+    try {
+      const response = await recommendActivity(town, requestBody, {
+        streamReply: this._streamReply,
+      });
+      if (response.status === 'llm_unavailable') {
+        refundTurn();
+      }
+      return response;
+    } catch (err) {
+      refundTurn();
+      throw err;
+    }
   }
 }

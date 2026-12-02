@@ -13,6 +13,8 @@ export type NpcRecommendation = {
    * their answer to it and goes to `answerFollowUp` instead of free chat
    */
   awaitingFollowUp: boolean;
+  /** The guide ended the conversation at the turn cap; cleared when the chat closes or reopens */
+  turnLimitReached: boolean;
   /**
    * Asks the guide for an activity and adds the exchange to the chat feed once it replies.
    * Ignored while another request is in flight.
@@ -41,6 +43,7 @@ export default function useNpcRecommendation(
 ): NpcRecommendation {
   const [pending, setPending] = useState(false);
   const [awaitingFollowUp, setAwaitingFollowUp] = useState(false);
+  const [turnLimitReached, setTurnLimitReached] = useState(false);
   // Bumped whenever the conversation ends, so replies to older requests are dropped
   const generation = useRef(0);
   const inFlight = useRef<{ cancel: () => void }>();
@@ -55,6 +58,7 @@ export default function useNpcRecommendation(
       if (mountedRef.current) {
         setPending(false);
         setAwaitingFollowUp(false);
+        setTurnLimitReached(false);
       }
     };
     // A close and reopen may be batched into one render, so listen for both rather than isOpen
@@ -81,13 +85,17 @@ export default function useNpcRecommendation(
         if (generation.current !== current) {
           return;
         }
-        if (response.status === 'llm_unavailable') {
+        if (response.status === 'llm_unavailable' || response.status === 'turn_limit') {
+          // Not answered, so kept out of the chat history
           chat.addLocalExchange(playerText, response.text);
         } else {
           chat.addExchange(playerText, response.text);
         }
         // The guide asks only one follow-up question, so an answer never waits for another
         setAwaitingFollowUp(response.status === 'follow_up' && !request.isFollowUp);
+        if (response.status === 'turn_limit') {
+          setTurnLimitReached(true);
+        }
       } catch {
         if (generation.current === current) {
           chat.addLocalExchange(playerText, FALLBACK_MESSAGE);
@@ -115,5 +123,12 @@ export default function useNpcRecommendation(
 
   const dismissFollowUp = useCallback(() => setAwaitingFollowUp(false), []);
 
-  return { pending, awaitingFollowUp, requestRecommendation, answerFollowUp, dismissFollowUp };
+  return {
+    pending,
+    awaitingFollowUp,
+    turnLimitReached,
+    requestRecommendation,
+    answerFollowUp,
+    dismissFollowUp,
+  };
 }

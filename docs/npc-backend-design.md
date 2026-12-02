@@ -809,7 +809,7 @@ message.
 
 ### Not in this task
 
-- `turn_limit` (the 8-turn cap) is Task 4.3.
+- `turn_limit` (the 8-turn cap) was added by Task 4.3 (#62).
 - `GET .../activities`, the list for an activity picker, is not added. Nothing in Story 2
   needs it, and the chat window has no picker.
 - The chat window still sent "Find an Activity" through `/llm/stream`. Task 4.10 (#69)
@@ -1222,4 +1222,66 @@ response's `text` as the guide's reply, with "Finding an activity..." while it w
   typed catch-up command, or a new request from the picker, drops the pending follow-up.
 - **Cancelling.** Closing or reopening the chat cancels a request in flight, and a late reply
   is dropped, the same way as catch-up.
-- **`turn_limit`** replies are shown as they are; counting turns is Task 4.3 (#62).
+- **`turn_limit`** replies are handled by Task 4.3 (#62).
+
+## Task 4.3: 8-turn cap and 30-second summary rate limit (#62)
+
+User Story 2's conditions of satisfaction cap a conversation with the guide at 8 turns, and the
+summary acceptance criteria allow one catch-up summary per player every 30 seconds.
+
+| File | Purpose |
+| --- | --- |
+| `townService/src/town/npc/NpcTurnLimiter.ts` | `NpcTurnLimiter`: each player's turns in their current conversation |
+| `townService/src/town/Town.ts` | `takeNpcTurn`, `npcTurnsUsed`; resets the count with the chat session |
+| `townService/src/llm/LLMRouter.ts`, `townService/src/town/npc/NpcController.ts` | Take a turn before answering |
+| `frontend/src/components/Town/npc/NPCChatModal.tsx` | The "Start over" button |
+
+### What a turn is
+
+A turn is one player message the guide answers: a free chat message (`POST /llm/stream`) or a
+recommendation request (`POST .../recommendation`), including the answer to a follow-up
+question. Both routes share one count. Catch-up summaries are not turns, since they have their
+own cooldown (below).
+
+A turn the guide did not answer is given back: a stream that fails or ends empty, or an
+`llm_unavailable` recommendation. Invalid requests are rejected before a turn is taken.
+
+### Where the count lives
+
+The count is kept on the server, in `Town`, because the client sends its own chat history and
+could not be trusted to count. The issue asked for Express middleware, but the recommendation
+route is a tsoa controller rather than an Express route, so both routes call
+`town.takeNpcTurn(playerID)` instead.
+
+A conversation is the chat session from Task 3.7: the count starts over whenever the player's
+chat with the guide starts or ends (opening the window, closing it, walking away or
+disconnecting), and `disconnectAllPlayers` clears every count. So the cap limits each
+conversation, as Story 2 says, not a player's total use; a player can always start over.
+
+`takeNpcTurn` is synchronous, so two requests sent at once can not both take the 8th turn. It
+returns a function that refunds that turn. A refund only applies to the conversation the turn
+was taken in, so a reply that fails after the player started over does not credit the new
+conversation.
+
+### At the cap
+
+Turns 1 to 8 are answered. The 9th message is not sent to the LLM:
+
+- `/llm/stream` responds with a single `turn_limit` event, `{ message: TURN_LIMIT_MESSAGE }`.
+- The recommendation route returns `{ status: 'turn_limit', text: TURN_LIMIT_MESSAGE }`.
+
+The chat window shows that message as the guide's last bubble (kept out of the chat history),
+disables the quick actions, and replaces the message box with a **Start over** button. Start
+over closes and reopens the chat, which sends `npcChatEnded` and `npcChatStarted` and so resets
+the server's count, and clears the window. The player must still be in range for the chat to
+reopen.
+
+An 8-turn conversation has at most 15 messages of history, within `/llm/stream`'s limit of 20.
+
+### The 30-second summary rate limit
+
+This was already done by Task 3.10 (#48): `CatchUpService` allows one summary per player per
+town every `CATCH_UP_COOLDOWN_MS` (30 seconds). The cooldown is reserved before the LLM is
+called, so simultaneous requests share it, and every attempt counts, including failed ones. A
+`rate_limited` response carries `retryAfterSec`, which the chat window shows. Task 4.3 adds no
+code for it.
