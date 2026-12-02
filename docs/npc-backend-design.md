@@ -965,7 +965,7 @@ single-process architecture; it resets on restart and is not a distributed limit
 | `nothing_missed` | empty selected window, no LLM call |
 | `no_active_area` | selected area is not eligible, no LLM call |
 | `rate_limited` | rounded-up `retryAfterSec`, no LLM call |
-| `llm_unavailable` | model/API/validation failure or total five-second deadline |
+| `llm_unavailable` | model/API/validation failure or total 20-second deadline |
 
 All non-ok replies have empty bullets. Topic/window metadata is added by the server
 when a window exists. All catch-up statuses include retryAfterSec, rounded up from
@@ -1017,7 +1017,7 @@ Only an actually empty selected message window returns nothing_missed without an
 If a reply names a recorded author without corresponding bullet attribution, the service
 allows one corrective generation from the same selected transcript. The correction prompt
 explains the attribution rule and greetings-only JSON format; invalid model text is not
-inserted into system instructions. Both attempts share the original five-second deadline
+inserted into system instructions. Both attempts share the original 20-second deadline
 and one cooldown reservation. The correction is fully validated and the session rechecked.
 Other validation failures and API errors are not retried; invalid corrections still return
 llm_unavailable. This can add one provider request, but never a third attempt.
@@ -1026,7 +1026,7 @@ every invented person name or establish that each statement is grounded. Mocked 
 do not prove Claude will always obey the semantic or prompt-injection rules. Real-model
 evaluation of grounding, unfamiliar names, disagreements and corrections remains needed.
 
-The collector races the entire stream against a five-second timer and aborts the provider;
+The collector races the entire stream against a 20-second timer and aborts the provider;
 the deadline does not restart on chunks and can return even if an injected stream ignores
 abort. It also limits collected output to 16,000 characters. The existing Claude client
 and its `ANTHROPIC_API_KEY` environment variable are reused without changing recommendations.
@@ -1036,7 +1036,7 @@ cannot accept a reply already past the deadline. Injected test deadlines can be 
 but cannot extend the production maximum. CatchUpLimits.ts owns the 30-second cooldown,
 five-bullet/300-character limits, allowed kinds, time conversion and response-buffer cap.
 Prompt limits interpolate these constants and the existing MAX_MESSAGES_PER_AREA; the
-existing DEFAULT_TIMEOUT_MS supplies the five-second duration. Shared declaration
+`CATCH_UP_TIMEOUT_MS` there supplies the 20-second duration. Shared declaration
 comments retain the team's literal limits for tsoa schema generation.
 
 Regenerate locally with `npm run prestart` in townService, then `npm run client` in frontend.
@@ -1285,3 +1285,52 @@ town every `CATCH_UP_COOLDOWN_MS` (30 seconds). The cooldown is reserved before 
 called, so simultaneous requests share it, and every attempt counts, including failed ones. A
 `rate_limited` response carries `retryAfterSec`, which the chat window shows. Task 4.3 adds no
 code for it.
+
+## Task 4.4: Catch-up transcript truncation (#63)
+
+The catch-up summary sends a conversation area's chat log to the LLM. That log was unbounded:
+up to `MAX_MESSAGES_PER_AREA` (500) messages, and chat messages have no length limit at all. One
+player could paste enough text to make the summary slow, expensive, or larger than the context
+window. The other LLM calls were already bounded: free chat accepts at most 20 messages of 2,000
+characters (and the 8-turn cap of Task 4.3 keeps it to 15), and a recommendation sends at most
+300 characters of interests.
+
+| File | Purpose |
+| --- | --- |
+| `townService/src/llm/CatchUpLimits.ts` | `MAX_TRANSCRIPT_MESSAGE_LENGTH` (500), `MAX_TRANSCRIPT_LENGTH` (20,000), `CATCH_UP_TIMEOUT_MS` (20 seconds) |
+| `townService/src/llm/CatchUpPrompt.ts` | `excerptCatchUpWindow`, `cutText`; the transcript and prompt rule |
+
+### The rules
+
+`excerptCatchUpWindow(topic, window)` runs just before the transcript is serialized:
+
+1. Each message body is cut to 500 characters, ending in "…", so one long paste can not crowd
+   out the rest of the conversation. The topic is cut the same way.
+2. Starting from the newest message, messages are kept while the whole serialized transcript
+   (topic, omitted count and escapes included) fits in 20,000 characters, about 5,000 tokens.
+   The oldest are dropped first, the same way the buffer drops its oldest messages.
+3. When messages were dropped, the transcript carries `omittedEarlierMessages`, and the system
+   prompt tells the guide not to describe how the conversation began, and not to guess how a
+   cut message continues.
+
+Only what is sent to the LLM is cut. Players still see every message in full, and the buffer
+stores them unchanged.
+
+Author names are never cut, because the reply's `raisedBy` names are checked against them. The
+set of valid authors is built from the excerpt, not the whole window, so the guide can not
+credit someone whose messages it never saw. Usernames have no length limit, so one could be too
+long for even the newest message to fit; the reply is then `llm_unavailable`, with no LLM call.
+
+### The timeout
+
+Catch-up has its own 20-second deadline, `CATCH_UP_TIMEOUT_MS`, because short conversations were
+missing the 5 seconds it used to share with the other LLM calls. Free chat only fails after 5
+seconds of silence, but a summary has to arrive whole, and be checked, before any of it is shown.
+The deadline covers the corrective attempt too. It stays below the 30-second cooldown, which
+starts with the request, so a player can not have two summaries running at once.
+
+### Not in this task
+
+Chat messages still have no length limit when they arrive, so the buffer can hold up to 500
+messages of any size in memory. Capping them on arrival would also change what players see, so
+it is left to the memory audit (#67).
