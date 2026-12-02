@@ -32,11 +32,19 @@ export type NpcChatStream = {
   messages: NpcChatFeedMessage[];
   /** Whether a reply is being streamed; only one can be in flight at a time */
   isStreaming: boolean;
+  /** The server ended the conversation at the turn cap; cleared by reset */
+  turnLimitReached: boolean;
   /** Sends a player message and streams the NPC's reply into the feed. Ignored while streaming */
   send: (text: string) => void;
   /** Adds text or a structured catch-up reply without sending it back as LLM chat history. */
   addLocalExchange: (playerText: string, reply: string | NpcCatchUpSummary) => void;
-  /** Cancels any reply in flight and empties the feed */
+  /**
+   * Adds a player message and the NPC's reply that came from somewhere other than the stream
+   * (such as a recommendation), sent back to the LLM as chat history so later messages can
+   * refer to it. Both are cut to MAX_MESSAGE_LENGTH, which the server enforces on history.
+   */
+  addExchange: (playerText: string, reply: string) => void;
+  /** Cancels any reply in flight, empties the feed and clears turnLimitReached */
   reset: () => void;
 };
 
@@ -57,6 +65,7 @@ export default function useNpcChatStream(
 ): NpcChatStream {
   const [messages, setMessages] = useState<NpcChatFeedMessage[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
+  const [turnLimitReached, setTurnLimitReached] = useState(false);
   // Mirrors of the state above, so callbacks always see the latest values
   const messagesRef = useRef<NpcChatFeedMessage[]>([]);
   const abortRef = useRef<AbortController | undefined>();
@@ -109,6 +118,24 @@ export default function useNpcChatStream(
               streaming: false,
               local: message.content.length === 0,
             })),
+          onTurnLimit: lastMessage => {
+            // The message was not answered, so neither bubble is sent back as history
+            update(prev =>
+              prev.map(message =>
+                message.id === userMessage.id || message.id === replyID
+                  ? {
+                      ...message,
+                      content: message.id === replyID ? lastMessage : message.content,
+                      streaming: false,
+                      local: true,
+                    }
+                  : message,
+              ),
+            );
+            if (mountedRef.current) {
+              setTurnLimitReached(true);
+            }
+          },
           onError: errorMessage =>
             updateMessage(replyID, message => ({
               ...message,
@@ -160,10 +187,22 @@ export default function useNpcChatStream(
     [update],
   );
 
+  const addExchange = useCallback(
+    (playerText: string, reply: string) => {
+      update(prev => [
+        ...prev,
+        { id: nextID.current++, role: 'user', content: playerText.slice(0, MAX_MESSAGE_LENGTH) },
+        { id: nextID.current++, role: 'assistant', content: reply.slice(0, MAX_MESSAGE_LENGTH) },
+      ]);
+    },
+    [update],
+  );
+
   const reset = useCallback(() => {
     abortRef.current?.abort();
     abortRef.current = undefined;
     setIsStreaming(false);
+    setTurnLimitReached(false);
     update(() => []);
   }, [update]);
 
@@ -176,5 +215,5 @@ export default function useNpcChatStream(
     };
   }, []);
 
-  return { messages, isStreaming, send, addLocalExchange, reset };
+  return { messages, isStreaming, turnLimitReached, send, addLocalExchange, addExchange, reset };
 }

@@ -27,6 +27,11 @@ export type NpcChatCallbacks = {
   onDone?: () => void;
   /** Called with a message to show the player if the reply fails; onDone is not called */
   onError?: (message: string) => void;
+  /**
+   * Called with the guide's last message when the player has used all their turns in this
+   * conversation, instead of a reply. Without it, the message is passed to onError.
+   */
+  onTurnLimit?: (message: string) => void;
 };
 
 export type NpcChatOptions = {
@@ -87,12 +92,12 @@ export function recentMessages(messages: NpcChatMessage[]): NpcChatMessage[] {
  * not throw.
  *
  * The townID and session token let the server check that the player is in the town. The server
- * does not use the townID to load this town's NPC yet, so every town gets the same NPC.
+ * builds the NPC's instructions from that town's NPC config and its live activities.
  */
 export async function streamNpcReply(
   player: NpcChatPlayer,
   messages: NpcChatMessage[],
-  { onToken, onDone, onError }: NpcChatCallbacks,
+  { onToken, onDone, onError, onTurnLimit }: NpcChatCallbacks,
   {
     signal,
     idleTimeoutMs = DEFAULT_IDLE_TIMEOUT_MS,
@@ -160,6 +165,13 @@ export async function streamNpcReply(
           return;
         } else if (parsed?.event === 'error') {
           fail(typeof data?.message === 'string' ? data.message : FALLBACK_MESSAGE);
+          return;
+        } else if (parsed?.event === 'turn_limit' && typeof data?.message === 'string') {
+          if (onTurnLimit) {
+            onTurnLimit(data.message);
+          } else {
+            fail(data.message);
+          }
           return;
         }
       }

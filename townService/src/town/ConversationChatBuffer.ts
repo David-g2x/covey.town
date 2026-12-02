@@ -23,6 +23,11 @@ export interface StampedChatMessage {
   body: string;
   /** Server clock time the message arrived, in epoch milliseconds */
   timestamp: number;
+  /**
+   * The ID the message was delivered to occupants with, so a late joiner's history uses the same
+   * ID as the live copy and the client can de-duplicate the two
+   */
+  sid?: string;
 }
 
 /** The part of a session a catch-up summary covers */
@@ -190,6 +195,16 @@ export default class ConversationChatBuffer implements ConversationChatBufferVie
         .filter(eachMessage => eachMessage.timestamp >= start && eachMessage.timestamp <= end)
         .map(eachMessage => ({ ...eachMessage })),
     };
+  }
+
+  /**
+   * Every message kept for the area's current session, oldest first, so a player who walks in
+   * late can see the whole conversation so far. Shallow copies, like `getWindow`.
+   *
+   * @returns the messages, or an empty list if the area has no session
+   */
+  public getMessages(areaID: InteractableID): StampedChatMessage[] {
+    return (this._sessions.get(areaID)?.messages ?? []).map(eachMessage => ({ ...eachMessage }));
   }
 
   /**

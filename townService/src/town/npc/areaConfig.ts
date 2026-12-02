@@ -12,15 +12,13 @@ import type { AreaConfigFile } from './NpcAreaConfig';
  * 'Spawn Point' at (3111, 855) sits among Connect Four 1/2, Fish tank, Basement TV,
  * Tic Tac Toe 1 and Basement Dining Table 1. The Foyer tables are about 2000px west of it.
  *
- * Two team decisions are deliberately data here, so flipping them needs no code change:
- * 1. Catch-up scope. 'town-guide' currently serves every zone, so catch-up covers the whole
- *    town. To restrict the guide to its own room, set servesZones to ['Basement'].
- * 2. 'Tic Tac Toe 2'. This object has type ConversationArea in indoors.json, which is a map
- *    bug: it is meant to be a game area. It stays zoned with the rest of the basement so
- *    that validation stays honest about what the map contains, but it is listed in
- *    excludedAreas until the map is fixed, so the guide does not mention a broken game as
- *    if it were a conversation. To fix it properly, change the object's type to GameArea in
- *    the tilemap and drop it from excludedAreas.
+ * Catch-up scope is deliberately data here, so changing it needs no code change: 'town-guide'
+ * currently serves every zone, so catch-up covers the whole town. To restrict the guide to its
+ * own room, set servesZones to ['Basement']. excludedAreas can hide an area from the guide.
+ *
+ * 'Basement Dining Table 2' was called 'Tic Tac Toe 2' in the starter map, although it was
+ * always a conversation area (and was excluded for that reason). It was renamed to match what
+ * it is, the same name testData/indoors.json already uses, so it is no longer excluded.
  *
  * mapFile is matched against the path a town was created from, by suffix. Any other map
  * (the synthetic maps in tests, testData/indoors.json) falls back to a single zone.
@@ -44,12 +42,12 @@ const areaConfig: AreaConfigFile = {
       name: 'Basement',
       areas: [
         'Basement Dining Table 1',
+        'Basement Dining Table 2',
         'Basement TV',
         'Connect Four 1',
         'Connect Four 2',
         'Fish tank',
         'Tic Tac Toe 1',
-        'Tic Tac Toe 2',
       ],
     },
   ],
@@ -60,7 +58,7 @@ const areaConfig: AreaConfigFile = {
       servesZones: ['Foyer', 'Basement'],
     },
   ],
-  excludedAreas: ['Tic Tac Toe 2'],
+  excludedAreas: [],
 };
 
 export default areaConfig;

@@ -1133,6 +1133,46 @@ describe('Town', () => {
         expect(town.getChatMessages('Name1')).toEqual([]);
         expect(town.getChatMessages('Name2')).toEqual([]);
       });
+      describe('Area history for late joiners', () => {
+        it('Gives a player who walks in late the whole conversation so far, oldest first', async () => {
+          const first = makeMessage('first', 'Name1');
+          const second = makeMessage('second', 'Name1');
+          chatAs.player(first);
+          chatAs.player(second);
+
+          const lateJoiner = mockPlayer(town.townID);
+          const latePlayer = await town.addPlayer(lateJoiner.userName, lateJoiner.socket);
+          lateJoiner.moveTo(50, 130); // Inside of "Name1"
+
+          const history = town.getChatMessages('Name1', latePlayer);
+          expect(history.map(eachMessage => eachMessage.body)).toEqual(['first', 'second']);
+          expect(sids(history)).toEqual([first.sid, second.sid]);
+          history.forEach(eachMessage => {
+            expect(eachMessage.author).toEqual(player.userName);
+            expect(eachMessage.interactableID).toEqual('Name1');
+            expect(eachMessage.dateCreated).toBeInstanceOf(Date);
+          });
+        });
+        it('Includes only that area, not other areas', () => {
+          chatAs.player(makeMessage('hi Name1', 'Name1'));
+          chatAs.second(makeMessage('hi Name2', 'Name2'));
+          expect(
+            town.getChatMessages('Name1', player).map(eachMessage => eachMessage.body),
+          ).toEqual(['hi Name1']);
+        });
+        it('Returns nothing to players outside the area, or with no requester', () => {
+          chatAs.player(makeMessage('private', 'Name1'));
+          expect(town.getChatMessages('Name1', outsiderTestData.player)).toEqual([]);
+          expect(town.getChatMessages('Name1', secondPlayerTestData.player)).toEqual([]);
+          expect(town.getChatMessages('Name1')).toEqual([]);
+        });
+        it('Starts empty again once the session ends', () => {
+          chatAs.player(makeMessage('old session', 'Name1'));
+          playerTestData.moveTo(-1, -1); // Last occupant leaves "Name1", ending its session
+          playerTestData.moveTo(45, 122); // Comes back
+          expect(town.getChatMessages('Name1', player)).toEqual([]);
+        });
+      });
       it('Still broadcasts and logs town-wide messages', () => {
         const message = makeMessage('hi town');
         chatAs.outsider(message);
@@ -1178,13 +1218,15 @@ describe('Town', () => {
       });
       describe('Buffer capture', () => {
         it('Captures area messages in that area buffer, with the sender player ID', () => {
-          chatAs.player(makeMessage('hi Name1', 'Name1'));
+          const message = makeMessage('hi Name1', 'Name1');
+          chatAs.player(message);
           expect(buffered('Name1')).toEqual([
             {
               author: player.userName,
               playerID: player.id,
               body: 'hi Name1',
               timestamp: expect.any(Number),
+              sid: message.sid,
             },
           ]);
           expect(buffered('Name2')).toEqual([]);
@@ -2137,6 +2179,61 @@ describe('Town', () => {
         // alice is still chatting, so the NPC stays stopped
         expect(town.npc?.state).toBe('facing-player');
         expect(jest.getTimerCount()).toBe(0);
+      });
+    });
+
+    describe('turn counts (Task 4.3)', () => {
+      function useTurns(who: Player, count: number): void {
+        for (let i = 0; i < count; i++) {
+          expect(town.takeNpcTurn(who.id)).toBeDefined();
+        }
+      }
+
+      beforeEach(() => {
+        alice.moveTo(nearNpc.x, nearNpc.y);
+        bob.moveTo(nearNpc.x, nearNpc.y);
+      });
+
+      it('Gives a player all their turns when their chat starts', () => {
+        useTurns(alicePlayer, 3);
+        chatStarted(alice);
+        expect(town.npcTurnsUsed(alicePlayer.id)).toBe(0);
+      });
+
+      it('Keeps the count when a player who is already chatting starts again', () => {
+        chatStarted(alice);
+        useTurns(alicePlayer, 3);
+        chatStarted(alice);
+        expect(town.npcTurnsUsed(alicePlayer.id)).toBe(3);
+      });
+
+      it.each(['npcChatEnded', 'walk away', 'disconnect'])(
+        'Starts the count over when the chat ends (%s)',
+        how => {
+          chatStarted(alice);
+          useTurns(alicePlayer, 3);
+          if (how === 'npcChatEnded') chatEnded(alice);
+          else if (how === 'walk away') alice.moveTo(farFromNpc.x, farFromNpc.y);
+          else getEventListener(alice.socket, 'disconnect')('transport close');
+          expect(town.npcTurnsUsed(alicePlayer.id)).toBe(0);
+        },
+      );
+
+      it('Counts each player separately', () => {
+        chatStarted(alice);
+        chatStarted(bob);
+        useTurns(alicePlayer, 8);
+        expect(town.takeNpcTurn(alicePlayer.id)).toBeUndefined();
+        expect(town.takeNpcTurn(bobPlayer.id)).toBeDefined();
+        chatEnded(bob);
+        expect(town.npcTurnsUsed(alicePlayer.id)).toBe(8);
+      });
+
+      it('Forgets every count when the town closes', () => {
+        chatStarted(alice);
+        useTurns(alicePlayer, 2);
+        town.disconnectAllPlayers();
+        expect(town.npcTurnsUsed(alicePlayer.id)).toBe(0);
       });
     });
 

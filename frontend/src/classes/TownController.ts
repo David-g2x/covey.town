@@ -15,6 +15,7 @@ import { TownsService, TownsServiceClient } from '../generated/client';
 import useTownController from '../hooks/useTownController';
 import {
   CatchUpRequest,
+  RecommendationRequest,
   ChatMessage,
   CoveyTownSocket,
   GameState,
@@ -379,6 +380,11 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
   /** The generated request can be cancelled when the NPC chat closes. */
   public catchUpWithNpc(npcID: string, request: CatchUpRequest) {
     return this._townsService.catchUp(this.townID, npcID, this.sessionToken, request);
+  }
+
+  /** Asks the guide for an activity; the request can be cancelled when the NPC chat closes. */
+  public recommendActivity(npcID: string, request: RecommendationRequest) {
+    return this._townsService.recommendActivity(this.townID, npcID, this.sessionToken, request);
   }
 
   public get userID() {

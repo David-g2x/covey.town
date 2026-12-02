@@ -27,13 +27,27 @@ export const ChatProvider = ({ children, interactableID} : {children?: ReactNode
     if (conversation) {
       const handleMessageAdded = (message: ChatMessage) =>
         setMessages(oldMessages => [...oldMessages, message]);
-      const handleCleared = () => setMessages([]);
       // Reset first so switching channels never briefly shows the previous channel's history, and
-      // ignore a history response that arrives after this channel has been replaced
+      // ignore a history response that arrives after this channel has been replaced, or after its
+      // session was cleared (that history belongs to the session that just ended)
       let isCurrent = true;
+      let historyStale = false;
+      const handleCleared = () => {
+        historyStale = true;
+        setMessages([]);
+      };
       setMessages([]);
-      conversation.getMessages().then(newMessages => {
-        if (isCurrent) setMessages(newMessages);
+      // History goes first; live messages that arrived while it loaded are kept after it, except
+      // ones the history already contains (same sid), so a late joiner sees every message once
+      conversation.getMessages().then(history => {
+        if (!isCurrent || historyStale) return;
+        setMessages(liveMessages => {
+          const historySids = new Set(history.map(eachMessage => eachMessage.sid));
+          return [
+            ...history,
+            ...liveMessages.filter(eachMessage => !historySids.has(eachMessage.sid)),
+          ];
+        });
       });
       conversation.onMessageAdded(handleMessageAdded);
       conversation.onCleared(handleCleared);

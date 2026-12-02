@@ -2,10 +2,15 @@ import Express from 'express';
 import * as http from 'http';
 import { mock } from 'jest-mock-extended';
 import { AddressInfo } from 'net';
-import TownsStore from '../lib/TownsStore';
 import Player from '../lib/Player';
-import { TownEmitter } from '../types/CoveyTownSocket';
+import TownsStore from '../lib/TownsStore';
+import { createPlayerForTesting } from '../TestUtils';
+import ConversationArea from '../town/ConversationArea';
+import buildActivitySnapshot from '../town/npc/ActivitySnapshot';
+import NpcAreaConfig, { TOWN_GUIDE_NPC_ID } from '../town/npc/NpcAreaConfig';
+import { MAX_NPC_TURNS, TURN_LIMIT_MESSAGE } from '../town/npc/NpcTurnLimiter';
 import Town from '../town/Town';
+import { TownEmitter } from '../types/CoveyTownSocket';
 import { ChatMessage, ClaudeError, StreamReply } from './ClaudeClient';
 import createLLMRouter, {
   FALLBACK_MESSAGE,
@@ -90,6 +95,8 @@ describe('parseMessages', () => {
 
 describe('LLM router', () => {
   let server: http.Server;
+  let town: Town;
+  let player: Player;
   let calls: { system: string; messages: ChatMessage[] }[];
 
   async function startServer(streamReply: StreamReply): Promise<number> {
@@ -143,10 +150,14 @@ describe('LLM router', () => {
 
   beforeEach(() => {
     jest.spyOn(console, 'error').mockImplementation(() => {});
-    const town = mock<Town>();
-    town.getPlayerBySessionToken.mockImplementation(token =>
-      token === SESSION_TOKEN ? mock<Player>() : undefined,
-    );
+    town = new Town('Test Town', false, TOWN_ID, mock<TownEmitter>(), {
+      name: 'Pixel',
+      personality: 'witty-sidekick',
+    });
+    player = createPlayerForTesting();
+    jest
+      .spyOn(town, 'getPlayerBySessionToken')
+      .mockImplementation(token => (token === SESSION_TOKEN ? player : undefined));
     TownsStore.initializeTownsStore(() => mock<TownEmitter>());
     jest
       .spyOn(TownsStore.getInstance(), 'getTownByID')
@@ -176,15 +187,56 @@ describe('LLM router', () => {
     ]);
   });
 
-  it('sends the server system prompt and the client messages to the LLM', async () => {
+  it("sends the town's system prompt and the client messages to the LLM", async () => {
     const port = await startServer(async function* reply() {
       yield 'ok';
     });
     await post(port, { messages: [{ role: 'user', content: 'hi' }] });
 
     expect(calls).toHaveLength(1);
-    expect(calls[0].system).toBe(buildSystemPrompt());
+    expect(calls[0].system).toBe(buildSystemPrompt(town.npcConfig, buildActivitySnapshot(town)));
     expect(calls[0].messages).toEqual([{ role: 'user', content: 'hi' }]);
+  });
+
+  it("uses the town's NPC name and personality", async () => {
+    const port = await startServer(async function* reply() {
+      yield 'ok';
+    });
+    await post(port, { messages: [{ role: 'user', content: 'hi' }] });
+
+    expect(calls[0].system).toContain('"Pixel"');
+    expect(calls[0].system).toContain('You are a witty sidekick');
+    expect(calls[0].system).not.toContain('"Jane Doe"');
+  });
+
+  it("includes the town's live activities, as they are when the player asks", async () => {
+    const port = await startServer(async function* reply() {
+      yield 'ok';
+    });
+    await post(port, { messages: [{ role: 'user', content: 'hi' }] });
+    expect(calls[0].system).toContain('There are no active activities right now.');
+
+    // A conversation starts after the first message
+    const table = new ConversationArea(
+      { id: 'Foyer Table 1', topic: 'Board games', occupants: [] },
+      { x: 0, y: 0, width: 10, height: 10 },
+      mock<TownEmitter>(),
+    );
+    table.add(createPlayerForTesting());
+    town.interactables.push(table);
+    jest.spyOn(town, 'npcAreaConfig', 'get').mockReturnValue(
+      new NpcAreaConfig({
+        mapFile: 'maps/test.json',
+        zones: [{ name: 'Foyer', areas: ['Foyer Table 1'] }],
+        npcs: [{ id: TOWN_GUIDE_NPC_ID, spawnZone: 'Foyer', servesZones: ['Foyer'] }],
+        excludedAreas: [],
+      }),
+    );
+    await post(port, { messages: [{ role: 'user', content: 'anything going on now?' }] });
+
+    expect(calls[1].system).toContain('"name":"Foyer Table 1"');
+    expect(calls[1].system).toContain('"description":"Board games"');
+    expect(calls[1].system).toContain('"zone":"Foyer"');
   });
 
   it('rejects invalid requests with 400 without calling the LLM', async () => {
@@ -240,5 +292,59 @@ describe('LLM router', () => {
     expect(parseSSE(res.body)).toEqual([
       { event: 'error', data: { message: FALLBACK_MESSAGE, timedOut: false } },
     ]);
+  });
+  describe('turn cap', () => {
+    const hi = { messages: [{ role: 'user', content: 'hi' }] };
+
+    it(`answers ${MAX_NPC_TURNS} messages, then ends with turn_limit without calling the LLM`, async () => {
+      const port = await startServer(async function* reply() {
+        yield 'Hello!';
+      });
+      for (let i = 0; i < MAX_NPC_TURNS; i++) {
+        // eslint-disable-next-line no-await-in-loop
+        const res = await post(port, hi);
+        expect(parseSSE(res.body)).toContainEqual({ event: 'done', data: {} });
+      }
+      const res = await post(port, hi);
+
+      expect(res.status).toBe(200);
+      expect(parseSSE(res.body)).toEqual([
+        { event: 'turn_limit', data: { message: TURN_LIMIT_MESSAGE } },
+      ]);
+      expect(calls).toHaveLength(MAX_NPC_TURNS);
+      expect(town.npcTurnsUsed(player.id)).toBe(MAX_NPC_TURNS);
+    });
+
+    it('counts a turn the guide answered', async () => {
+      const port = await startServer(async function* reply() {
+        yield 'Hello!';
+      });
+      await post(port, hi);
+      expect(town.npcTurnsUsed(player.id)).toBe(1);
+    });
+
+    it('gives the turn back when the reply fails', async () => {
+      const port = await startServer(async function* reply() {
+        yield 'partial';
+        throw new ClaudeError('too slow', { timedOut: true });
+      });
+      await post(port, hi);
+      expect(town.npcTurnsUsed(player.id)).toBe(0);
+    });
+
+    it('gives the turn back when the reply is empty', async () => {
+      // eslint-disable-next-line @typescript-eslint/no-empty-function
+      const port = await startServer(async function* reply() {});
+      await post(port, hi);
+      expect(town.npcTurnsUsed(player.id)).toBe(0);
+    });
+
+    it('does not take a turn for an invalid request', async () => {
+      const port = await startServer(async function* reply() {
+        yield 'unused';
+      });
+      await post(port, { messages: [] });
+      expect(town.npcTurnsUsed(player.id)).toBe(0);
+    });
   });
 });

@@ -20,6 +20,7 @@ import useNpcCatchUp from './useNpcCatchUp';
 import FindActivityView from './FindActivityView';
 import { NpcModelSprite, personalityLabels } from './npcDisplay';
 import useNpcChatStream, { NpcChatFeedMessage } from './useNpcChatStream';
+import useNpcRecommendation from './useNpcRecommendation';
 
 /**
  * What the bottom of the chat window shows: the message box, or one of the pickers that the
@@ -39,7 +40,7 @@ export function greetingFor(npc: Pick<NpcModel, 'name'>, townName: string): stri
   );
 }
 
-/** The player message that asks the guide for an activity, until Task 3.3's route exists */
+/** The player message shown in the chat for a request from the Find an Activity picker */
 export function recommendationPrompt({ interests }: RecommendationRequest): string {
   return interests
     ? `Can you recommend an activity for me? I'm interested in: ${interests}`
@@ -155,14 +156,25 @@ export default function NPCChatModal({
   const townController = useTownController();
   const npc = useNpc();
   const isOpen = useNpcChatOpen() && npc !== undefined;
-  const { messages, isStreaming, send, addLocalExchange, reset } = useNpcChatStream(
-    townController,
-    streamOptions,
-  );
+  const {
+    messages,
+    isStreaming,
+    turnLimitReached: streamTurnLimitReached,
+    send,
+    addLocalExchange,
+    addExchange,
+    reset,
+  } = useNpcChatStream(townController, streamOptions);
   const [view, setView] = useState<NpcChatView>('chat');
   const [draft, setDraft] = useState('');
   const catchUp = useNpcCatchUp(townController, npc?.id, isOpen, addLocalExchange);
-  const busy = isStreaming || catchUp.pending;
+  const recommendation = useNpcRecommendation(townController, npc?.id, {
+    addExchange,
+    addLocalExchange,
+  });
+  const busy = isStreaming || catchUp.pending || recommendation.pending;
+  // The player used all their turns: the guide only offers to start a new conversation
+  const turnLimitReached = streamTurnLimitReached || recommendation.turnLimitReached;
   // The panel's own scroll area; scrolled directly so the page around the map never moves
   const feedScrollRef = useRef<HTMLDivElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -204,6 +216,19 @@ export default function NPCChatModal({
 
   const close = useCallback(() => townController.closeNpcChat(), [townController]);
 
+  /**
+   * Starts a new conversation after the turn cap. Ending and restarting the chat is also what
+   * gives the player their turns back on the server. The close and reopen can be batched into one
+   * render, so the window is reset here rather than by the effect that resets it on close.
+   */
+  const startOver = () => {
+    townController.closeNpcChat();
+    townController.openNpcChat();
+    reset();
+    setView('chat');
+    setDraft('');
+  };
+
   // Escape closes the chat wherever focus is, since opening it with E leaves focus on the game.
   // The exception is typing in a text field outside the panel (e.g. a conversation-area chat),
   // which may use Escape for itself.
@@ -227,9 +252,10 @@ export default function NPCChatModal({
 
   const sendDraft = (event: React.FormEvent) => {
     event.preventDefault();
-    if (draft.trim() && !busy) {
+    if (draft.trim() && !busy && !turnLimitReached) {
       const topic = catchUpTopic(draft);
       if (topic !== undefined) {
+        recommendation.dismissFollowUp();
         const matches = catchUp.conversations.filter(
           area => area.topic.trim().toLowerCase() === topic.toLowerCase(),
         );
@@ -246,6 +272,9 @@ export default function NPCChatModal({
               : 'Choose an active conversation below so I can catch you up.',
           );
         }
+      } else if (recommendation.awaitingFollowUp) {
+        // The player is answering the guide's question about which activity they want
+        void recommendation.answerFollowUp(draft);
       } else {
         send(draft);
       }
@@ -254,9 +283,8 @@ export default function NPCChatModal({
   };
 
   const requestRecommendation = (request: RecommendationRequest) => {
-    // TODO(Task 3.5): call POST /towns/{townID}/npcs/{npcID}/recommendation instead
     setView('chat');
-    send(recommendationPrompt(request));
+    void recommendation.requestRecommendation(request, recommendationPrompt(request));
   };
 
   if (!npc || !isOpen) {
@@ -322,6 +350,7 @@ export default function NPCChatModal({
               colorScheme='cyan'
               justifyContent='flex-start'
               aria-pressed={view === 'activity'}
+              isDisabled={turnLimitReached}
               onClick={() => setView('activity')}>
               Find an Activity
             </Button>
@@ -332,6 +361,7 @@ export default function NPCChatModal({
               colorScheme='cyan'
               justifyContent='flex-start'
               aria-pressed={view === 'catch-up'}
+              isDisabled={turnLimitReached}
               onClick={() => setView('catch-up')}>
               Catch Up on a Conversation
             </Button>
@@ -340,11 +370,21 @@ export default function NPCChatModal({
             <ChatBubble key={message.id} message={message} />
           ))}
           {catchUp.pending && <Text role='status'>Summarizing conversation...</Text>}
+          {recommendation.pending && <Text role='status'>Finding an activity...</Text>}
         </Stack>
       </Box>
 
       <Flex direction='column' align='center' borderTopWidth='1px' px={3} pt={2} pb={1}>
-        {view === 'chat' ? (
+        {turnLimitReached ? (
+          <Flex width='100%' direction='column' align='center' gap={1}>
+            <Text fontSize='xs' color='gray.600'>
+              This conversation has reached its limit.
+            </Text>
+            <Button size='sm' colorScheme='blue' onClick={startOver}>
+              Start over
+            </Button>
+          </Flex>
+        ) : view === 'chat' ? (
           <form onSubmit={sendDraft} style={{ width: '100%' }} aria-label='Message the guide'>
             <Flex gap={2}>
               <Input

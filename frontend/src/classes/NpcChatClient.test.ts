@@ -176,6 +176,24 @@ describe('streamNpcReply', () => {
     expect(cb.onDone).toHaveBeenCalledTimes(1);
   });
 
+  it("passes the guide's last message to onTurnLimit at the turn cap", async () => {
+    const cb = { ...callbacks(), onTurnLimit: jest.fn() };
+    const fetchFn = mockFetch([sse('turn_limit', { message: 'Start over to keep chatting.' })]);
+    await streamNpcReply(player, MESSAGES, cb, { baseUrl: BASE_URL, fetchFn });
+
+    expect(cb.onTurnLimit).toHaveBeenCalledWith('Start over to keep chatting.');
+    expect(cb.onError).not.toHaveBeenCalled();
+    expect(cb.onDone).not.toHaveBeenCalled();
+  });
+
+  it('reports the turn cap message through onError without onTurnLimit', async () => {
+    const cb = callbacks();
+    const fetchFn = mockFetch([sse('turn_limit', { message: 'Start over to keep chatting.' })]);
+    await streamNpcReply(player, MESSAGES, cb, { baseUrl: BASE_URL, fetchFn });
+
+    expect(cb.onError).toHaveBeenCalledWith('Start over to keep chatting.');
+  });
+
   it("reports the server's fallback message from an error event", async () => {
     const cb = callbacks();
     const fetchFn = mockFetch([
