@@ -21,6 +21,7 @@
   "scripts": {
     "test": "jest ",
     "smoke:chat": "node scripts/chatAreaSmokeTest.mjs",
+    "e2e": "node scripts/e2eTest.mjs",
     "start": "npm run build:live",
     "prestart": "tsoa spec-and-routes",
     "build": "tsc -p .",
