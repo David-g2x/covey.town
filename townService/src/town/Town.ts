@@ -6,6 +6,7 @@ import InvalidParametersError from '../lib/InvalidParametersError';
 import IVideoClient from '../lib/IVideoClient';
 import Player from '../lib/Player';
 import TwilioVideo from '../lib/TwilioVideo';
+import AgoraVideo from '../lib/AgoraVideo';
 import { isViewingArea } from '../TestUtils';
 import {
   ChatMessage,
@@ -110,6 +111,17 @@ export default class Town {
     return this._townID;
   }
 
+  /**
+   * The video provider's public client ID, which the browser needs alongside its token.
+   *
+   * Agora reports its App ID here; Twilio needs none and reports undefined. Sending it from the
+   * server means the frontend cannot be pointed at a different Agora project than the one that
+   * signed the token.
+   */
+  get videoAppId(): string | undefined {
+    return this._videoClient.publicAppId?.();
+  }
+
   get interactables(): InteractableArea[] {
     return this._interactables;
   }
@@ -136,8 +148,15 @@ export default class Town {
   /** The list of players currently in the town * */
   private _players: Player[] = [];
 
-  /** The videoClient that this CoveyTown will use to provision video resources * */
-  private _videoClient: IVideoClient = TwilioVideo.getInstance();
+  /**
+   * The videoClient that this CoveyTown will use to provision video resources.
+   *
+   * Agora replaces Twilio from 7 December (the Twilio contract ends). Twilio stays in the tree
+   * and is still selectable so a broken cutover is one environment variable away from being
+   * undone: set VIDEO_PROVIDER=twilio to go back. Anything else, including unset, is Agora.
+   */
+  private _videoClient: IVideoClient =
+    process.env.VIDEO_PROVIDER === 'twilio' ? TwilioVideo.getInstance() : AgoraVideo.getInstance();
 
   private _interactables: InteractableArea[] = [];
 

@@ -48,15 +48,17 @@ nvm use 18
 
 ### Environment
 
-The server needs the four Twilio variables, because joining a town mints a video token. Any
-syntactically valid dummy values work — the token is signed locally and no request is made:
+No video credentials are needed. Joining a town still mints a video token, but since the move to
+Agora a server with no credentials returns the placeholder `"missing"` instead of failing, so
+`npm start` on its own is enough:
 
 ```bash
-TWILIO_ACCOUNT_SID=ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx \
-TWILIO_API_KEY_SID=SKxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx \
-TWILIO_API_KEY_SECRET=test TWILIO_API_AUTH_TOKEN=test \
 npm start
 ```
+
+Supplying real `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE` values changes nothing the script
+checks: it asserts no video field, because the frontend is what consumes the token and the UID.
+Use `npm run agora:check` to exercise those instead.
 
 `ANTHROPIC_API_KEY` is **optional**, and it is the **server's** copy that matters: townService
 loads one from `townService/.env` through `dotenv`. The script runs in a different process and

@@ -18,12 +18,35 @@ Running the application locally entails running both the backend service and a f
 
 ### Setting up the backend
 
-To run the backend, you will need a Twilio account. Twilio provides new accounts with $15 of credit, which is more than enough to get started.
+To run the backend, you will need an [Agora](https://www.agora.io/) account. Agora provides new
+accounts with 10,000 free minutes per month, which is more than enough to get started.
 To create an account and configure your local environment:
 
-1. Go to [Twilio](https://www.twilio.com/) and create an account. You do not need to provide a credit card to create a trial account.
-2. Create an API key and secret (select "API Keys" on the left under "Settings")
+1. Go to [Agora](https://www.agora.io/) and create an account, then create a project in the Agora
+   Console.
+2. In the project's settings, enable **App Certificate** (the server mints a token per player, so
+   the project must not be in "App ID only" mode).
 3. Create a `.env` file in the `townService` directory, setting the values as follows:
+
+| Config Value              | Description                                                |
+| ------------------------- | ---------------------------------------------------------- |
+| `AGORA_APP_ID`            | The project's App ID, from the Agora Console.              |
+| `AGORA_APP_CERTIFICATE`   | The project's App Certificate. This is a secret.           |
+
+Both are 32 hex characters. `.env` is gitignored: never commit either value, and put them in
+GitHub Actions secrets rather than in a workflow file.
+
+To confirm Agora accepts what the server mints, run `npm run agora:check` in `townService`. It
+checks the credentials, mints a real token, and prints the App ID, channel, UID and token to paste
+into [Agora's web demo](https://webdemo.agora.io/basicVideoCall/index.html); joining there proves
+the server half end to end.
+
+#### Falling back to Twilio
+
+Agora replaced Twilio on 7 December, when the Twilio contract ended. `TwilioVideo` is still in the
+tree on the server, so setting `VIDEO_PROVIDER=twilio` in `.env` with the four Twilio variables
+below makes townService mint Twilio tokens again. Anything else, including leaving
+`VIDEO_PROVIDER` unset, uses Agora.
 
 | Config Value            | Description                               |
 | ----------------------- | ----------------------------------------- |

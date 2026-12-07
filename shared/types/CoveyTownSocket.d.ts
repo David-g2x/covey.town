@@ -7,6 +7,10 @@ export type TownJoinResponse = {
   /** Secret token that this player should use to authenticate
    * in future requests to the video service * */
   providerVideoToken: string;
+  /** The video service's public client ID, which the browser needs alongside the token (Agora's
+   * App ID). Sent by the server so the frontend cannot be pointed at a different project than
+   * the one that signed the token. Absent when the service needs no such value. * */
+  providerVideoAppId?: string;
   /** List of players currently in this town * */
   currentPlayers: Player[];
   /** Friendly name of this town * */

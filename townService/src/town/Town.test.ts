@@ -2,6 +2,7 @@ import { ITiledMap } from '@jonbell/tiled-map-type-guard';
 import { DeepMockProxy, mockClear, mockDeep, mockReset } from 'jest-mock-extended';
 import { nanoid } from 'nanoid';
 import { performance } from 'perf_hooks';
+import AgoraVideo from '../lib/AgoraVideo';
 import Player from '../lib/Player';
 import TwilioVideo from '../lib/TwilioVideo';
 import {
@@ -32,6 +33,10 @@ jest.mock('perf_hooks', () => ({
   performance: { now: jest.fn() },
 }));
 
+// Agora is the provider a Town picks unless VIDEO_PROVIDER=twilio; both are mocked so that
+// either branch of that choice can be exercised without talking to a video service.
+const mockAgoraVideo = mockDeep<AgoraVideo>();
+jest.spyOn(AgoraVideo, 'getInstance').mockReturnValue(mockAgoraVideo);
 const mockTwilioVideo = mockDeep<TwilioVideo>();
 jest.spyOn(TwilioVideo, 'getInstance').mockReturnValue(mockTwilioVideo);
 
@@ -808,11 +813,34 @@ describe('Town', () => {
   describe('addPlayer', () => {
     it('should use the townID and player ID properties when requesting a video token', async () => {
       const newPlayer = mockPlayer(town.townID);
-      mockTwilioVideo.getTokenForTown.mockClear();
+      mockAgoraVideo.getTokenForTown.mockClear();
       const newPlayerObj = await town.addPlayer(newPlayer.userName, newPlayer.socket);
 
-      expect(mockTwilioVideo.getTokenForTown).toBeCalledTimes(1);
-      expect(mockTwilioVideo.getTokenForTown).toBeCalledWith(town.townID, newPlayerObj.id);
+      expect(mockAgoraVideo.getTokenForTown).toBeCalledTimes(1);
+      expect(mockAgoraVideo.getTokenForTown).toBeCalledWith(town.townID, newPlayerObj.id);
+    });
+    it('should report the video provider public app ID, so the browser is never configured separately', () => {
+      mockAgoraVideo.publicAppId.mockReturnValue('an-app-id');
+      expect(town.videoAppId).toEqual('an-app-id');
+    });
+    it('should fall back to Twilio when VIDEO_PROVIDER says so', async () => {
+      // The rollback path for the Agora migration. A Town reads VIDEO_PROVIDER when it is built,
+      // so this needs its own Town rather than the one the outer beforeEach made.
+      const oldProvider = process.env.VIDEO_PROVIDER;
+      process.env.VIDEO_PROVIDER = 'twilio';
+      try {
+        const twilioTown = new Town(nanoid(), false, nanoid(), townEmitter);
+        const newPlayer = mockPlayer(twilioTown.townID);
+        mockTwilioVideo.getTokenForTown.mockClear();
+        mockAgoraVideo.getTokenForTown.mockClear();
+        const newPlayerObj = await twilioTown.addPlayer(newPlayer.userName, newPlayer.socket);
+
+        expect(mockTwilioVideo.getTokenForTown).toBeCalledTimes(1);
+        expect(mockTwilioVideo.getTokenForTown).toBeCalledWith(twilioTown.townID, newPlayerObj.id);
+        expect(mockAgoraVideo.getTokenForTown).not.toBeCalled();
+      } finally {
+        process.env.VIDEO_PROVIDER = oldProvider;
+      }
     });
     it('should register callbacks for all client-to-server events', () => {
       const expectedEvents: ClientEventTypes[] = [
@@ -863,7 +891,7 @@ describe('Town', () => {
           };
           expect(town.addViewingArea(newArea)).toBe(true);
           secondPlayer = mockPlayer(town.townID);
-          mockTwilioVideo.getTokenForTown.mockClear();
+          mockAgoraVideo.getTokenForTown.mockClear();
           await town.addPlayer(secondPlayer.userName, secondPlayer.socket);
 
           newArea.elapsedTimeSec = 100;

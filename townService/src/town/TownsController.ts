@@ -216,6 +216,7 @@ export class TownsController extends Controller {
       userID: newPlayer.id,
       sessionToken: newPlayer.sessionToken,
       providerVideoToken: newPlayer.videoToken,
+      providerVideoAppId: town.videoAppId,
       currentPlayers: town.players.map(eachPlayer => eachPlayer.toPlayerModel()),
       friendlyName: town.friendlyName,
       isPubliclyListed: town.isPubliclyListed,

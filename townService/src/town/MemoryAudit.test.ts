@@ -3,7 +3,7 @@ import { nanoid } from 'nanoid';
 import { performance } from 'perf_hooks';
 import Player from '../lib/Player';
 import TownsStore from '../lib/TownsStore';
-import TwilioVideo from '../lib/TwilioVideo';
+import AgoraVideo from '../lib/AgoraVideo';
 import { CATCH_UP_COOLDOWN_MS } from '../llm/CatchUpLimits';
 import CatchUpService from '../llm/CatchUpService';
 import { getEventListener, MockedPlayer, mockPlayer } from '../TestUtils';
@@ -20,8 +20,11 @@ jest.mock('perf_hooks', () => ({
   performance: { now: jest.fn() },
 }));
 
-const mockTwilioVideo = mockDeep<TwilioVideo>();
-jest.spyOn(TwilioVideo, 'getInstance').mockReturnValue(mockTwilioVideo);
+// Town builds AgoraVideo unless VIDEO_PROVIDER says twilio, so this is the client to stub. Mocking
+// TwilioVideo here did nothing after the Agora migration: the real AgoraVideo was used instead and
+// the suite minted a token per player against whatever credentials happened to be in .env.
+const mockAgoraVideo = mockDeep<AgoraVideo>();
+jest.spyOn(AgoraVideo, 'getInstance').mockReturnValue(mockAgoraVideo);
 
 /**
  * Task 4.8: checks that a town releases its per-player and per-town state when players leave and

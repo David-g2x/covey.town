@@ -27,7 +27,11 @@ jobs:
           TWILIO_API_AUTH_TOKEN: ${{ secrets.TWILIO_API_AUTH_TOKEN }}
           TWILIO_API_KEY_SECRET: ${{ secrets.TWILIO_API_KEY_SECRET }}
           TWILIO_API_KEY_SID: ${{ secrets.TWILIO_API_KEY_SID }}
-        run: cd townService; npm install && npm run prestart && npm run lint && npm test
+        # agora:esm-check runs before prestart: it needs no credentials, no network and no
+        # generated code, and it catches a class of bug jest structurally cannot. jest
+        # transpiles to CommonJS, so a named import of the CommonJS agora-token package
+        # passes every test while the server dies at startup. Fail fast on that.
+        run: cd townService; npm install && npm run agora:esm-check && npm run prestart && npm run lint && npm test
 
       - name: Build and test frontend components
         run: cd frontend; npm install && npm run prestart && npm run lint && npm test
