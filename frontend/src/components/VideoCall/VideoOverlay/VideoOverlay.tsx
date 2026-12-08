@@ -2,7 +2,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { styled, Theme } from '@material-ui/core/styles';
 
-import { Room as TwilioRoom } from 'twilio-video';
+import { Room as VideoCallRoom } from '../videoTypes';
 
 import { Prompt } from 'react-router-dom';
 import Room from '../VideoFrontend/components/Room/Room';
@@ -47,7 +47,7 @@ export default function VideoGrid(props: Props) {
   const [isVideoEnabled, toggleVideoEnabled] = useLocalVideoToggle();
   const unmountRef = useRef<() => void>();
   const unloadRef = useRef<EventListener>();
-  const existingRoomRef = useRef<TwilioRoom | undefined>();
+  const existingRoomRef = useRef<VideoCallRoom | undefined>();
   const [mediaError, setMediaError] = useState<Error>();
 
   let coveyRoom = coveyTownController?.townID;

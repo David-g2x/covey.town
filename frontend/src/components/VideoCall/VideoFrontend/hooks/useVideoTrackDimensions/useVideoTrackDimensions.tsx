@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { LocalVideoTrack, RemoteVideoTrack } from 'twilio-video';
+import { LocalVideoTrack, RemoteVideoTrack } from '../../../videoTypes';
 
 type TrackType = LocalVideoTrack | RemoteVideoTrack;
 

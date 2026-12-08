@@ -89,14 +89,6 @@ describe('TownsController integration tests', () => {
     return ret;
   }
 
-  beforeAll(() => {
-    // Set the twilio tokens to dummy values so that the unit tests can run
-    process.env.TWILIO_API_AUTH_TOKEN = 'testing';
-    process.env.TWILIO_ACCOUNT_SID = 'ACtesting';
-    process.env.TWILIO_API_KEY_SID = 'testing';
-    process.env.TWILIO_API_KEY_SECRET = 'testing';
-  });
-
   beforeEach(async () => {
     // Stop patrol timers before replacing the previous test's town store.
     createdTownEmitters.forEach((_emitter, townID) => {

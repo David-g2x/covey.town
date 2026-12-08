@@ -4,7 +4,6 @@ import { nanoid } from 'nanoid';
 import { performance } from 'perf_hooks';
 import AgoraVideo from '../lib/AgoraVideo';
 import Player from '../lib/Player';
-import TwilioVideo from '../lib/TwilioVideo';
 import {
   ClientEventTypes,
   expectArraysToContainSameMembers,
@@ -33,12 +32,10 @@ jest.mock('perf_hooks', () => ({
   performance: { now: jest.fn() },
 }));
 
-// Agora is the provider a Town picks unless VIDEO_PROVIDER=twilio; both are mocked so that
-// either branch of that choice can be exercised without talking to a video service.
+// Agora is the only video provider a Town builds, so this is the client to stub. Without it the
+// suite mints a real token per player against whatever credentials happen to be in .env.
 const mockAgoraVideo = mockDeep<AgoraVideo>();
 jest.spyOn(AgoraVideo, 'getInstance').mockReturnValue(mockAgoraVideo);
-const mockTwilioVideo = mockDeep<TwilioVideo>();
-jest.spyOn(TwilioVideo, 'getInstance').mockReturnValue(mockTwilioVideo);
 
 type TestMapDict = {
   [key in string]: ITiledMap;
@@ -823,24 +820,102 @@ describe('Town', () => {
       mockAgoraVideo.publicAppId.mockReturnValue('an-app-id');
       expect(town.videoAppId).toEqual('an-app-id');
     });
-    it('should fall back to Twilio when VIDEO_PROVIDER says so', async () => {
-      // The rollback path for the Agora migration. A Town reads VIDEO_PROVIDER when it is built,
-      // so this needs its own Town rather than the one the outer beforeEach made.
+    it('should use Agora whatever VIDEO_PROVIDER says, because there is no other provider', async () => {
+      // Guards the removal of the provider fallback: a stale VIDEO_PROVIDER left in someone's .env
+      // or in a deployment's config must not leave a town unable to mint a token. The value is
+      // deliberately arbitrary -- nothing is meant to read it, so any value must behave the same.
       const oldProvider = process.env.VIDEO_PROVIDER;
-      process.env.VIDEO_PROVIDER = 'twilio';
+      process.env.VIDEO_PROVIDER = 'some-decommissioned-provider';
       try {
-        const twilioTown = new Town(nanoid(), false, nanoid(), townEmitter);
-        const newPlayer = mockPlayer(twilioTown.townID);
-        mockTwilioVideo.getTokenForTown.mockClear();
+        const staleConfigTown = new Town(nanoid(), false, nanoid(), townEmitter);
+        const newPlayer = mockPlayer(staleConfigTown.townID);
         mockAgoraVideo.getTokenForTown.mockClear();
-        const newPlayerObj = await twilioTown.addPlayer(newPlayer.userName, newPlayer.socket);
 
-        expect(mockTwilioVideo.getTokenForTown).toBeCalledTimes(1);
-        expect(mockTwilioVideo.getTokenForTown).toBeCalledWith(twilioTown.townID, newPlayerObj.id);
-        expect(mockAgoraVideo.getTokenForTown).not.toBeCalled();
+        const newPlayerObj = await staleConfigTown.addPlayer(newPlayer.userName, newPlayer.socket);
+
+        expect(mockAgoraVideo.getTokenForTown).toBeCalledTimes(1);
+        expect(mockAgoraVideo.getTokenForTown).toBeCalledWith(
+          staleConfigTown.townID,
+          newPlayerObj.id,
+        );
       } finally {
         process.env.VIDEO_PROVIDER = oldProvider;
       }
+    });
+    describe('[T1] videoTokenRequested callback', () => {
+      // Agora enforces the token for the whole session and disconnects a client whose token
+      // expires, so a renewal path is what keeps video alive past MAX_ALLOWED_SESSION_DURATION.
+      const tokenAtJoin = 'the-token-from-join';
+      const renewedToken = 'the-renewed-token';
+      let renew: () => void;
+
+      beforeEach(() => {
+        renew = getEventListener(playerTestData.socket, 'videoTokenRequested');
+        // The token this player holds is pinned rather than read, because `mockAgoraVideo` is a
+        // module-level mock whose resolved value leaks between tests: the outer beforeEach's
+        // `addPlayer` may already have minted whatever these tests are about to assert on. Without
+        // this line, dropping `newPlayer.videoToken = token` from the handler breaks nothing and
+        // the storage test passes anyway -- measured, not assumed.
+        player.videoToken = tokenAtJoin;
+        mockAgoraVideo.getTokenForTown.mockClear();
+        mockAgoraVideo.getTokenForTown.mockResolvedValue(renewedToken);
+        playerTestData.socket.emit.mockClear();
+        mockReset(townEmitter);
+      });
+
+      afterEach(() => {
+        // Put the shared mock back: a resolved -- or worse, rejected -- value left behind here is
+        // consumed by the outer beforeEach's `addPlayer` for every test that follows.
+        mockAgoraVideo.getTokenForTown.mockReset();
+      });
+
+      it('mints the new token for the same town and player as the original', async () => {
+        renew();
+        await Promise.resolve();
+
+        expect(mockAgoraVideo.getTokenForTown).toBeCalledTimes(1);
+        // The request carries no arguments, so these two can only have come from the socket's
+        // own town and player. That is what stops a client renewing somebody else's token.
+        expect(mockAgoraVideo.getTokenForTown).toBeCalledWith(town.townID, player.id);
+      });
+
+      it('sends the new token to that one player, and never to the town', async () => {
+        renew();
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(playerTestData.socket.emit).toBeCalledWith('videoTokenRenewed', renewedToken);
+        // A token is minted per player. Broadcasting one would hand every other player in the
+        // town a token that publishes under this player's identity.
+        expect(townEmitter.emit).not.toBeCalled();
+      });
+
+      it("replaces the player's stored token, so a later read does not serve the expired one", async () => {
+        renew();
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(player.videoToken).toEqual(renewedToken);
+        expect(player.videoToken).not.toEqual(tokenAtJoin);
+      });
+
+      it('survives a failed renewal without taking the socket down', async () => {
+        mockAgoraVideo.getTokenForTown.mockRejectedValue(new Error('Agora is down'));
+
+        expect(() => renew()).not.toThrowError();
+        await Promise.resolve();
+        await Promise.resolve();
+        await Promise.resolve();
+
+        // The player keeps the town and the token they already had; only video expires, which is
+        // exactly what happened on every session before renewal existed.
+        expect(playerTestData.socket.emit).not.toBeCalledWith(
+          'videoTokenRenewed',
+          expect.anything(),
+        );
+        expect(player.videoToken).toEqual(tokenAtJoin);
+        expect(playerTestData.socket.disconnect).not.toBeCalled();
+      });
     });
     it('should register callbacks for all client-to-server events', () => {
       const expectedEvents: ClientEventTypes[] = [
@@ -848,6 +923,7 @@ describe('Town', () => {
         'chatMessage',
         'playerMovement',
         'interactableUpdate',
+        'videoTokenRequested',
       ];
       expectedEvents.forEach(eachEvent =>
         expect(getEventListener(playerTestData.socket, eachEvent)).toBeDefined(),

@@ -1,5 +1,4 @@
 import assert from 'assert';
-import { generateKey } from 'crypto';
 import EventEmitter from 'events';
 import _ from 'lodash';
 import { nanoid } from 'nanoid';
@@ -258,6 +257,18 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
   private _providerVideoToken?: string;
 
   /**
+   * The video provider's public client identifier, sent by the townsService when we connect.
+   *
+   * Agora's web SDK needs the App ID to join a channel. Taking it from the server rather than
+   * configuring it in the frontend keeps one source of truth: a browser pointed at a different
+   * Agora project than the one that signed its token fails in a way that is tedious to diagnose,
+   * and this makes that impossible. The App ID is public, unlike the App Certificate, which never
+   * leaves the server. Undefined when the server has no Agora credentials configured, which is
+   * the signal TownSelection uses to join without video rather than fail the join.
+   */
+  private _providerVideoAppId?: string;
+
+  /**
    * A flag indicating whether the current 2D game is paused, or not. Pausing the game will prevent it from updating,
    * and will also release any key bindings, allowing all keys to be used for text entry or other purposes.
    */
@@ -406,6 +417,49 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
     const token = this._providerVideoToken;
     assert(token);
     return token;
+  }
+
+  public get providerVideoAppId() {
+    return this._providerVideoAppId;
+  }
+
+  /**
+   * Asks the townsService for a fresh video token for this player, and returns it.
+   *
+   * Agora checks the token for the whole session, not just at join.
+   * The SDK fires `token-privilege-will-expire` thirty seconds before expiry and then disconnects
+   * the client, so something has to answer that warning or video dies -- and because the frontend
+   * routes a room disconnect to `disconnect()`, the player would be thrown out of the town too.
+   *
+   * The request deliberately names neither the town nor the player: the server reads both from
+   * this socket, so this cannot be used to obtain anybody else's token. The new token is also
+   * stored here, so a later read of `providerVideoToken` does not serve the expired one.
+   *
+   * Rejects if the server does not answer within SOCKET_COMMAND_TIMEOUT_MS. The caller in
+   * `agoraAdapter` treats that as "video expires", not as a reason to leave the town.
+   */
+  public async renewVideoToken(): Promise<string> {
+    return new Promise((resolve, reject) => {
+      // `socket.off` needs the exact listener object and the listener needs the timer, so one of
+      // the two has to be reached indirectly. The box is what the timer -- created first -- uses
+      // to find the listener it has to deregister.
+      const registered: { listener?: (token: string) => void } = {};
+      const watchdog = setTimeout(() => {
+        if (registered.listener) {
+          this._socket.off('videoTokenRenewed', registered.listener);
+        }
+        reject(new Error('Video token renewal timed out'));
+      }, SOCKET_COMMAND_TIMEOUT_MS);
+      const renewedListener = (token: string) => {
+        clearTimeout(watchdog);
+        this._socket.off('videoTokenRenewed', renewedListener);
+        this._providerVideoToken = token;
+        resolve(token);
+      };
+      registered.listener = renewedListener;
+      this._socket.on('videoTokenRenewed', renewedListener);
+      this._socket.emit('videoTokenRequested');
+    });
   }
 
   public get userName() {
@@ -785,6 +839,7 @@ export default class TownController extends (EventEmitter as new () => TypedEmit
       this._socket.connect();
       this._socket.on('initialize', initialData => {
         this._providerVideoToken = initialData.providerVideoToken;
+        this._providerVideoAppId = initialData.providerVideoAppId;
         this._friendlyNameInternal = initialData.friendlyName;
         this._townIsPubliclyListedInternal = initialData.isPubliclyListed;
         this._sessionToken = initialData.sessionToken;

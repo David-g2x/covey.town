@@ -102,6 +102,11 @@ describe('Town Selection', () => {
   >;
   let mockedTownController: MockProxy<TownController.default>;
   const expectedProviderVideoToken = nanoid();
+  // Agora needs the App ID, channel and uid alongside the token, and all three come from the
+  // controller. Giving the mock real values means the assertions below actually pin that.
+  const expectedProviderVideoAppId = nanoid();
+  const expectedVideoChannel = nanoid();
+  const expectedVideoUid = nanoid();
 
   beforeAll(() => {
     mockTownsService = mock<TownsService>();
@@ -109,7 +114,12 @@ describe('Town Selection', () => {
     mockLoginController = mock<LoginController>();
     mockLoginController.townsService = mockTownsService;
 
-    mockedTownController = mockTownController({ providerVideoToken: expectedProviderVideoToken });
+    mockedTownController = mockTownController({
+      providerVideoToken: expectedProviderVideoToken,
+      providerVideoAppId: expectedProviderVideoAppId,
+      townID: expectedVideoChannel,
+      userID: expectedVideoUid,
+    });
 
     coveyTownControllerConstructorSpy = jest.spyOn(TownController, 'default');
   });
@@ -348,10 +358,99 @@ describe('Town Selection', () => {
             }),
           );
           await waitFor(() => expect(mockedTownController.connect).toBeCalled());
-          await waitFor(() => expect(mockConnect).toBeCalledWith(expectedProviderVideoToken));
+          await waitFor(() =>
+            expect(mockConnect).toBeCalledWith(expectedProviderVideoToken, {
+              appId: expectedProviderVideoAppId,
+              channel: expectedVideoChannel,
+              uid: expectedVideoUid,
+              // Agora rechecks the token for the whole session, so the join also carries the way
+              // to get a new one.
+              renewToken: expect.any(Function),
+            }),
+          );
           await waitFor(() =>
             expect(mockLoginController.setTownController).toBeCalledWith(mockedTownController),
           );
+        });
+        // Video that cannot work must not stop anyone entering a town. Asserting on the App ID
+        // threw into handleJoin's catch, so the player got "Unable to connect to Towns Service"
+        // and setTownController never ran -- while newController.connect() had already put them in
+        // the town on the server, so every attempt left an orphaned socket behind.
+        describe('when the townsService cannot support video', () => {
+          async function joinWith(controller: MockProxy<TownController.default>) {
+            controller.connect.mockReturnValue(Promise.resolve());
+            coveyTownControllerConstructorSpy.mockReturnValue(controller);
+            await joinTownWithOptions({ coveyTownID: nanoid(), userName: nanoid() });
+          }
+
+          /**
+           * A controller whose townsService sent no video App ID.
+           *
+           * The undefined has to be spelled out: `mock<TownController>()` auto-stubs every
+           * property, so an App ID left unset reads back as a jest mock *function* -- truthy --
+           * and `mockTownController` skips falsy values rather than defining them. Without this
+           * these tests take the video path and pass for the wrong reason; measured, not assumed.
+           */
+          function controllerWithoutAppId() {
+            const controller = mockTownController({
+              providerVideoToken: expectedProviderVideoToken,
+              townID: expectedVideoChannel,
+              userID: expectedVideoUid,
+            });
+            Object.defineProperty(controller, 'providerVideoAppId', { value: undefined });
+            return controller;
+          }
+
+          it('still joins the town when no video App ID was sent', async () => {
+            // The normal state for anyone running locally without Agora credentials:
+            // AgoraVideo.publicAppId returns undefined, so Town.videoAppId is undefined.
+            const withoutAppId = controllerWithoutAppId();
+            await joinWith(withoutAppId);
+
+            await waitFor(() =>
+              expect(mockLoginController.setTownController).toBeCalledWith(withoutAppId),
+            );
+          });
+
+          it('does not try to join an Agora channel it has no App ID for', async () => {
+            const withoutAppId = controllerWithoutAppId();
+            await joinWith(withoutAppId);
+
+            await waitFor(() =>
+              expect(mockLoginController.setTownController).toBeCalledWith(withoutAppId),
+            );
+            expect(mockConnect).not.toBeCalled();
+          });
+
+          it('shows no connection error when video is simply unconfigured', async () => {
+            const withoutAppId = controllerWithoutAppId();
+            await joinWith(withoutAppId);
+
+            await waitFor(() =>
+              expect(mockLoginController.setTownController).toBeCalledWith(withoutAppId),
+            );
+            expect(mockToast).not.toBeCalledWith(
+              expect.objectContaining({ title: 'Unable to connect to Towns Service' }),
+            );
+          });
+
+          it("still joins the town when the token is the 'missing' sentinel", async () => {
+            // getTokenForTown logs and returns the string 'missing' rather than throwing when
+            // credentials are absent, so the token is truthy and passes the assert above it.
+            // Handing that to Agora would just fail the join with a confusing error.
+            const missingToken = mockTownController({
+              providerVideoToken: 'missing',
+              providerVideoAppId: expectedProviderVideoAppId,
+              townID: expectedVideoChannel,
+              userID: expectedVideoUid,
+            });
+            await joinWith(missingToken);
+
+            await waitFor(() =>
+              expect(mockLoginController.setTownController).toBeCalledWith(missingToken),
+            );
+            expect(mockConnect).not.toBeCalled();
+          });
         });
         it('displays an error toast "Unable to join town" if the username is empty', async () => {
           const coveyTownID = nanoid();
@@ -438,7 +537,14 @@ describe('Town Selection', () => {
                 );
 
                 await waitFor(() => expect(mockedTownController.connect).toBeCalled());
-                await waitFor(() => expect(mockConnect).toBeCalledWith(expectedProviderVideoToken));
+                await waitFor(() =>
+                  expect(mockConnect).toBeCalledWith(expectedProviderVideoToken, {
+                    appId: expectedProviderVideoAppId,
+                    channel: expectedVideoChannel,
+                    uid: expectedVideoUid,
+                    renewToken: expect.any(Function),
+                  }),
+                );
                 await waitFor(() =>
                   expect(mockLoginController.setTownController).toBeCalledWith(
                     mockedTownController,
@@ -665,7 +771,14 @@ describe('Town Selection', () => {
               }),
             );
             await waitFor(() => expect(mockedTownController.connect).toBeCalled());
-            await waitFor(() => expect(mockConnect).toBeCalledWith(expectedProviderVideoToken));
+            await waitFor(() =>
+              expect(mockConnect).toBeCalledWith(expectedProviderVideoToken, {
+                appId: expectedProviderVideoAppId,
+                channel: expectedVideoChannel,
+                uid: expectedVideoUid,
+                renewToken: expect.any(Function),
+              }),
+            );
             await waitFor(() =>
               expect(mockLoginController.setTownController).toBeCalledWith(mockedTownController),
             );

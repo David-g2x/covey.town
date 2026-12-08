@@ -14,7 +14,7 @@ export function fetchToken(
   room: string,
   passcode: string,
   create_room = true,
-  create_conversation = process.env.REACT_APP_DISABLE_TWILIO_CONVERSATIONS !== 'true'
+  create_conversation = true,
 ) {
   return fetch(endpoint, {
     method: 'POST',

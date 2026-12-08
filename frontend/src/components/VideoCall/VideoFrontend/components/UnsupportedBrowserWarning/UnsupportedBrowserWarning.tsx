@@ -1,5 +1,7 @@
 import React from 'react';
-import Video from 'twilio-video';
+// The support check has to be Agora's: it gates the whole app, and the previous provider's
+// support matrix would refuse browsers Agora handles perfectly well.
+import Video from '../../../Agora/agoraAdapter';
 import { Container, Link, Typography, Paper, Grid } from '@material-ui/core';
 import { makeStyles } from '@material-ui/core/styles';
 
@@ -30,7 +32,7 @@ export default function UnsupportedBrowserWarning({ children }: { children: Reac
               <Typography>
                 Please open this application in one of the{' '}
                 <Link
-                  href="https://www.twilio.com/docs/video/javascript#supported-browsers"
+                  href="https://docs.agora.io/en/video-calling/reference/supported-platforms"
                   target="_blank"
                   rel="noopener"
                 >

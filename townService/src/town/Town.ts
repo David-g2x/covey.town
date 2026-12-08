@@ -5,7 +5,6 @@ import { BroadcastOperator } from 'socket.io';
 import InvalidParametersError from '../lib/InvalidParametersError';
 import IVideoClient from '../lib/IVideoClient';
 import Player from '../lib/Player';
-import TwilioVideo from '../lib/TwilioVideo';
 import AgoraVideo from '../lib/AgoraVideo';
 import { isViewingArea } from '../TestUtils';
 import {
@@ -114,9 +113,9 @@ export default class Town {
   /**
    * The video provider's public client ID, which the browser needs alongside its token.
    *
-   * Agora reports its App ID here; Twilio needs none and reports undefined. Sending it from the
-   * server means the frontend cannot be pointed at a different Agora project than the one that
-   * signed the token.
+   * Agora reports its App ID here. Sending it from the server means the frontend cannot be
+   * pointed at a different Agora project than the one that signed the token. A provider that
+   * needs no such value leaves `publicAppId` unimplemented and this reports undefined.
    */
   get videoAppId(): string | undefined {
     return this._videoClient.publicAppId?.();
@@ -151,12 +150,12 @@ export default class Town {
   /**
    * The videoClient that this CoveyTown will use to provision video resources.
    *
-   * Agora replaces Twilio from 7 December (the Twilio contract ends). Twilio stays in the tree
-   * and is still selectable so a broken cutover is one environment variable away from being
-   * undone: set VIDEO_PROVIDER=twilio to go back. Anything else, including unset, is Agora.
+   * Agora is the only provider. The type stays `IVideoClient` rather than `AgoraVideo` so that
+   * swapping providers again stays a one-line change here, but nothing selects between them at
+   * runtime: a half-configured fallback is worse than no fallback, because it fails at join time
+   * on a machine nobody is watching.
    */
-  private _videoClient: IVideoClient =
-    process.env.VIDEO_PROVIDER === 'twilio' ? TwilioVideo.getInstance() : AgoraVideo.getInstance();
+  private _videoClient: IVideoClient = AgoraVideo.getInstance();
 
   private _interactables: InteractableArea[] = [];
 
@@ -671,6 +670,31 @@ export default class Town {
     // mismatched ID would leave the NPC stopped with no way for that player to release it.
     socket.on('npcChatEnded', () => {
       this._endNpcChat(newPlayer.id);
+    });
+
+    // Set up a listener to re-issue this player's video token.
+    //
+    // Agora enforces the token for the whole session: it warns the client 30 seconds before
+    // expiry and then drops the connection, so a token that is only handed out at join caps
+    // video at MAX_ALLOWED_SESSION_DURATION.
+    //
+    // The request carries no arguments, and that is the point: the town is this town and the
+    // player is the one this socket belongs to, so a client can only ever renew its own token.
+    // The new token is minted with exactly the same arguments as the original in `addPlayer`
+    // above, and goes back on this socket alone -- never to the town.
+    socket.on('videoTokenRequested', () => {
+      this._videoClient
+        .getTokenForTown(this._townID, newPlayer.id)
+        .then(token => {
+          newPlayer.videoToken = token;
+          socket.emit('videoTokenRenewed', token);
+        })
+        .catch(err => {
+          // Swallowed deliberately: a failed renewal must not take the socket down. The player
+          // keeps the town and their old token, and Agora will drop just the video when it
+          // expires -- which is what happened on every session before renewal existed.
+          logError(err);
+        });
     });
 
     // Set up a listener to process updates to interactables.

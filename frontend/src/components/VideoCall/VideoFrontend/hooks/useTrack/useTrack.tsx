@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { LocalTrackPublication, RemoteTrackPublication } from 'twilio-video';
+import { LocalTrackPublication, RemoteTrackPublication } from '../../../videoTypes';
 
 export default function useTrack(publication: LocalTrackPublication | RemoteTrackPublication | undefined) {
   const [track, setTrack] = useState(publication && publication.track);

@@ -7,7 +7,7 @@ import DialogContentText from '@material-ui/core/DialogContentText';
 import DialogTitle from '@material-ui/core/DialogTitle';
 import Divider from '@material-ui/core/Divider';
 
-import Video from 'twilio-video';
+import Video from '../../../Agora/agoraAdapter';
 import { useAppState } from '../../state';
 
 interface AboutDialogProps {

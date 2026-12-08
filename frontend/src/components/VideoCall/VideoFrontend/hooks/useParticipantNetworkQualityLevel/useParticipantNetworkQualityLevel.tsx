@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Participant } from 'twilio-video';
+import { Participant } from '../../../videoTypes';
 
 export default function useParticipantNetworkQualityLevel(participant: Participant) {
   const [networkQualityLevel, setNetworkQualityLevel] = useState(participant.networkQualityLevel);

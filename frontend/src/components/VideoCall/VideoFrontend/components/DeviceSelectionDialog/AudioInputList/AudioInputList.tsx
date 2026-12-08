@@ -1,6 +1,6 @@
 import React from 'react';
 import AudioLevelIndicator from '../../AudioLevelIndicator/AudioLevelIndicator';
-import { LocalAudioTrack } from 'twilio-video';
+import { LocalAudioTrack } from '../../../../videoTypes';
 import { FormControl, MenuItem, Typography, Select, Grid } from '@material-ui/core';
 import { SELECTED_AUDIO_INPUT_KEY } from '../../../constants';
 import useDevices from '../../../hooks/useDevices/useDevices';

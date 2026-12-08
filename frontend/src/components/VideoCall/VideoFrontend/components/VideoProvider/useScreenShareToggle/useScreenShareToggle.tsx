@@ -1,11 +1,11 @@
 import { useState, useCallback, useRef } from 'react';
-import { LogLevels, Track, Room } from 'twilio-video';
+import { Room, TrackPriority, VideoLogLevel } from '../../../../videoTypes';
 import { ErrorCallback } from '../../../types';
 
 interface MediaStreamTrackPublishOptions {
   name?: string;
-  priority: Track.Priority;
-  logLevel: LogLevels;
+  priority: TrackPriority;
+  logLevel: VideoLogLevel;
 }
 
 export default function useScreenShareToggle(room: Room | null, onError: ErrorCallback) {

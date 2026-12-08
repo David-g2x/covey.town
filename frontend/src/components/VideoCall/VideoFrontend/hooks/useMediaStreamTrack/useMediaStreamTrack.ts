@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { AudioTrack, VideoTrack } from 'twilio-video';
+import { AudioTrack, VideoTrack } from '../../../videoTypes';
 
 /*
  * This hook allows components to reliably use the 'mediaStreamTrack' property of

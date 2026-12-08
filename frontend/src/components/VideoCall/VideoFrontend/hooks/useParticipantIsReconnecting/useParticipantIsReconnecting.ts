@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Participant } from 'twilio-video';
+import { Participant } from '../../../videoTypes';
 
 export default function useParticipantIsReconnecting(participant: Participant) {
   const [isReconnecting, setIsReconnecting] = useState(false);

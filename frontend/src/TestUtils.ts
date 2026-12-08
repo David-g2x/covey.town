@@ -87,6 +87,8 @@ type MockedTownControllerProperties = {
   friendlyName?: string;
   townID?: string;
   providerVideoToken?: string;
+  providerVideoAppId?: string;
+  userID?: string;
   townsService?: TownsService;
   townIsPubliclyListed?: boolean;
   players?: PlayerController[];
@@ -97,6 +99,8 @@ export function mockTownController({
   friendlyName,
   townID,
   providerVideoToken,
+  providerVideoAppId,
+  userID,
   townsService,
   townIsPubliclyListed,
   players,
@@ -112,6 +116,12 @@ export function mockTownController({
   }
   if (providerVideoToken) {
     Object.defineProperty(mockedController, 'providerVideoToken', { value: providerVideoToken });
+  }
+  if (providerVideoAppId) {
+    Object.defineProperty(mockedController, 'providerVideoAppId', { value: providerVideoAppId });
+  }
+  if (userID) {
+    Object.defineProperty(mockedController, 'userID', { value: userID });
   }
   if (townsService) {
     Object.defineProperty(mockedController, 'townsService', { value: townsService });

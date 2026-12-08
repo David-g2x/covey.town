@@ -4,10 +4,10 @@ export const DEFAULT_VIDEO_CONSTRAINTS: MediaStreamConstraints['video'] = {
   frameRate: 24,
 };
 
-// These are used to store the selected media devices in localStorage
-export const SELECTED_AUDIO_INPUT_KEY = 'TwilioVideoApp-selectedAudioInput';
-export const SELECTED_AUDIO_OUTPUT_KEY = 'TwilioVideoApp-selectedAudioOutput';
-export const SELECTED_VIDEO_INPUT_KEY = 'TwilioVideoApp-selectedVideoInput';
-
-// This is used to store the current background settings in localStorage
-export const SELECTED_BACKGROUND_SETTINGS_KEY = 'TwilioVideoApp-selectedBackgroundSettings';
+// These are used to store the selected media devices in localStorage.
+//
+// The prefix changed when the video provider did, so a returning player's remembered camera,
+// microphone and speaker are forgotten once; after that the new keys stick.
+export const SELECTED_AUDIO_INPUT_KEY = 'CoveyTownVideo-selectedAudioInput';
+export const SELECTED_AUDIO_OUTPUT_KEY = 'CoveyTownVideo-selectedAudioOutput';
+export const SELECTED_VIDEO_INPUT_KEY = 'CoveyTownVideo-selectedVideoInput';

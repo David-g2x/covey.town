@@ -20,9 +20,8 @@ jest.mock('perf_hooks', () => ({
   performance: { now: jest.fn() },
 }));
 
-// Town builds AgoraVideo unless VIDEO_PROVIDER says twilio, so this is the client to stub. Mocking
-// TwilioVideo here did nothing after the Agora migration: the real AgoraVideo was used instead and
-// the suite minted a token per player against whatever credentials happened to be in .env.
+// Town builds AgoraVideo, so this is the client to stub. Without it the suite mints a token per
+// player against whatever credentials happen to be in .env.
 const mockAgoraVideo = mockDeep<AgoraVideo>();
 jest.spyOn(AgoraVideo, 'getInstance').mockReturnValue(mockAgoraVideo);
 
@@ -187,10 +186,6 @@ describe('Memory audit (Task 4.8)', () => {
     const broadcastEmitter = jest.fn();
 
     beforeEach(() => {
-      process.env.TWILIO_API_AUTH_TOKEN = 'testing';
-      process.env.TWILIO_ACCOUNT_SID = 'ACtesting';
-      process.env.TWILIO_API_KEY_SID = 'testing';
-      process.env.TWILIO_API_KEY_SECRET = 'testing';
       broadcastEmitter.mockImplementation(() => mockDeep<TownEmitter>());
       TownsStore.initializeTownsStore(broadcastEmitter as never);
     });

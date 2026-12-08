@@ -82,7 +82,7 @@ export default function MenuBar() {
         <Grid container justifyContent="space-around" alignItems="center">
           <Grid item>
             <Grid container justifyContent="center">
-            {process.env.REACT_APP_DISABLE_TWILIO_CONVERSATIONS !== 'true' && <ToggleChatButton />}
+            <ToggleChatButton />
               <ToggleAudioButton disabled={isReconnecting} />
               <ToggleVideoButton disabled={isReconnecting} />
               {!isSharingScreen && !isMobile && <ToggleScreenShareButton disabled={isReconnecting} />}

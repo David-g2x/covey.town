@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Participant, RemoteParticipant } from 'twilio-video';
+import { Participant, RemoteParticipant } from '../../../videoTypes';
 import useDominantSpeaker from '../useDominantSpeaker/useDominantSpeaker';
 import useVideoContext from '../useVideoContext/useVideoContext';
 

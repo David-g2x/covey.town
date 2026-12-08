@@ -1,7 +1,7 @@
 import React, { useRef, useEffect } from 'react';
 import { IVideoTrack } from '../../types';
 import { styled } from '@material-ui/core/styles';
-import { Track } from 'twilio-video';
+import { TrackPriority } from '../../../videoTypes';
 import useMediaStreamTrack from '../../hooks/useMediaStreamTrack/useMediaStreamTrack';
 import useVideoTrackDimensions from '../../hooks/useVideoTrackDimensions/useVideoTrackDimensions';
 
@@ -13,7 +13,7 @@ const Video = styled('video')({
 interface VideoTrackProps {
   track: IVideoTrack;
   isLocal?: boolean;
-  priority?: Track.Priority | null;
+  priority?: TrackPriority | null;
 }
 
 export default function VideoTrack({ track, isLocal, priority }: VideoTrackProps) {
@@ -32,8 +32,8 @@ export default function VideoTrack({ track, isLocal, priority }: VideoTrackProps
     return () => {
       track.detach(el);
 
-      // This addresses a Chrome issue where the number of WebMediaPlayers is limited.
-      // See: https://github.com/twilio/twilio-video.js/issues/1528
+      // Chrome caps the number of live WebMediaPlayers per tab; clearing srcObject is what
+      // actually releases one, so without this a long session eventually fails to play video.
       el.srcObject = null;
 
       if (track.setPriority && priority) {

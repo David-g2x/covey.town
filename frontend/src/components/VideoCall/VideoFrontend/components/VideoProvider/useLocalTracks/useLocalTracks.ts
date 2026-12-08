@@ -1,7 +1,11 @@
 import { DEFAULT_VIDEO_CONSTRAINTS, SELECTED_AUDIO_INPUT_KEY, SELECTED_VIDEO_INPUT_KEY } from '../../../constants';
 import { getDeviceInfo, isPermissionDenied } from '../../../utils';
 import { useCallback, useState } from 'react';
-import Video, { LocalVideoTrack, LocalAudioTrack, CreateLocalTrackOptions } from 'twilio-video';
+import { CreateLocalTrackOptions, LocalAudioTrack, LocalVideoTrack } from '../../../../videoTypes';
+// The adapter exposes the three track factories this hook calls
+// with the same shapes, so the acquisition logic below -- including the per-device permission
+// handling and the named errors that MediaErrorSnackbar reads -- is unchanged.
+import Video from '../../../../Agora/agoraAdapter';
 
 export default function useLocalTracks() {
   const [audioTrack, setAudioTrack] = useState<LocalAudioTrack>();

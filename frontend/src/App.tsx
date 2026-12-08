@@ -11,7 +11,6 @@ import UnsupportedBrowserWarning from './components/VideoCall/VideoFrontend/comp
 import { VideoProvider } from './components/VideoCall/VideoFrontend/components/VideoProvider';
 import AppStateProvider, { useAppState } from './components/VideoCall/VideoFrontend/state';
 import theme from './components/VideoCall/VideoFrontend/theme';
-import useConnectionOptions from './components/VideoCall/VideoFrontend/utils/useConnectionOptions/useConnectionOptions';
 import VideoOverlay from './components/VideoCall/VideoOverlay/VideoOverlay';
 import TownMap from './components/Town/TownMap';
 import TownControllerContext from './contexts/TownControllerContext';
@@ -24,7 +23,6 @@ function App() {
   const [townController, setTownController] = useState<TownController | null>(null);
 
   const { error, setError } = useAppState();
-  const connectionOptions = useConnectionOptions();
   const onDisconnect = useCallback(() => {
     townController?.disconnect();
   }, [townController]);
@@ -48,7 +46,7 @@ function App() {
   return (
     <LoginControllerContext.Provider value={{ setTownController, townsService }}>
       <UnsupportedBrowserWarning>
-        <VideoProvider options={connectionOptions} onError={setError} onDisconnect={onDisconnect}>
+        <VideoProvider onError={setError} onDisconnect={onDisconnect}>
           <ErrorDialog dismissError={() => setError(null)} error={error} />
           {page}
         </VideoProvider>

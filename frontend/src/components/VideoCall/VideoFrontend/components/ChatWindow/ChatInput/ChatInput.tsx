@@ -124,8 +124,8 @@ export default function ChatInput() {
       <div className={clsx(classes.textAreaContainer, { [classes.isTextareaFocused]: isTextareaFocused })}>
         {/* 
         Here we add the "isTextareaFocused" class when the user is focused on the TextareaAutosize component.
-        This helps to ensure a consistent appearance across all browsers. Adding padding to the TextareaAutosize
-        component does not work well in Firefox. See: https://github.com/twilio/twilio-video-app-react/issues/498
+        This helps to ensure a consistent appearance across all browsers: padding applied to the
+        TextareaAutosize component itself does not render correctly in Firefox.
         */}
         <TextareaAutosize
           minRows={1}

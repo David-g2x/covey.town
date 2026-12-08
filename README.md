@@ -8,7 +8,7 @@ You can view our reference deployment of the app at [app.covey.town](https://app
 
 The figure above depicts the high-level architecture of Covey.Town.
 The frontend client (in the `frontend` directory of this repository) uses the [PhaserJS Game Library](https://phaser.io) to create a 2D game interface, using tilemaps and sprites.
-The frontend implements video chat using the [Twilio Programmable Video](https://www.twilio.com/docs/video) API, and that aspect of the interface relies heavily on [Twilio's React Starter App](https://github.com/twilio/twilio-video-app-react). Twilio's React Starter App is packaged and reused under the Apache License, 2.0.
+The frontend implements video chat using the [Agora Video SDK for Web](https://docs.agora.io/en/video-calling/overview/product-overview). No Twilio package is a dependency of either half of this repository any more. The UI, however, is still derived from [Twilio's React Starter App](https://github.com/twilio/twilio-video-app-react) — its chat window, theme, layout, device dialogs and pre-join screen live in `frontend/src/components/VideoCall/VideoFrontend` and are reused under the Apache License 2.0, whose copyright notice is kept at `VideoFrontend/LICENSE`. Those components are written against the interfaces in `frontend/src/components/VideoCall/videoTypes.ts`, which `Agora/agoraAdapter.ts` implements. See [docs/agora-migration.md](docs/agora-migration.md).
 
 A backend service (in the `townService` directory) implements the application logic: tracking which "towns" are available to be joined, and the state of each of those towns.
 
@@ -41,19 +41,15 @@ checks the credentials, mints a real token, and prints the App ID, channel, UID 
 into [Agora's web demo](https://webdemo.agora.io/basicVideoCall/index.html); joining there proves
 the server half end to end.
 
-#### Falling back to Twilio
+Agora is the only video provider. There is no `VIDEO_PROVIDER` switch and no Twilio fallback:
+the Twilio contract ended on 7 December, so a fallback to it could not have worked, and the
+packages, the client and the credentials are all gone. If you have `VIDEO_PROVIDER=twilio` or any
+`TWILIO_*` variables left in a `.env` from before, they are ignored — delete them.
 
-Agora replaced Twilio on 7 December, when the Twilio contract ended. `TwilioVideo` is still in the
-tree on the server, so setting `VIDEO_PROVIDER=twilio` in `.env` with the four Twilio variables
-below makes townService mint Twilio tokens again. Anything else, including leaving
-`VIDEO_PROVIDER` unset, uses Agora.
-
-| Config Value            | Description                               |
-| ----------------------- | ----------------------------------------- |
-| `TWILIO_ACCOUNT_SID`    | Visible on your twilio account dashboard. |
-| `TWILIO_API_KEY_SID`    | The SID of the new API key you created.   |
-| `TWILIO_API_KEY_SECRET` | The secret for the API key you created.   |
-| `TWILIO_API_AUTH_TOKEN` | Visible on your twilio account dashboard. |
+Without `AGORA_APP_ID` and `AGORA_APP_CERTIFICATE` the server still runs and towns still work:
+`getTokenForTown` logs and returns `'missing'`, and the frontend joins the town without video
+rather than failing the join. That is what lets CI and the e2e suite run with no credentials at
+all.
 
 ### Starting the backend
 
@@ -65,7 +61,7 @@ The backend will automatically restart if you change any of the files in the `to
 Create a `.env` file in the `frontend` directory, with the line: `NEXT_PUBLIC_TOWNS_SERVICE_URL=http://localhost:8081` (if you deploy the towns service to another location, put that location here instead)
 
 For ease of debugging, you might also set the environmental variable `NEXT_PUBLIC_TOWN_DEV_MODE=true`. When set to `true`, the frontend will
-automatically connect to the town with the friendly name "DEBUG_TOWN" (creating one if needed), and will *not* try to connect to the Twilio API. This is useful if you want to quickly test changes to the frontend (reloading the page and re-acquiring video devices can be much slower than re-loading without Twilio).
+automatically connect to the town with the friendly name "DEBUG_TOWN" (creating one if needed), and will *not* render the video overlay. This is useful if you want to quickly test changes to the frontend (reloading the page and re-acquiring video devices can be much slower than re-loading without video).
 
 ### Running the frontend
 

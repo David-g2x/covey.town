@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import useVideoContext from '../useVideoContext/useVideoContext';
-import { RemoteParticipant } from 'twilio-video';
+import { RemoteParticipant } from '../../../videoTypes';
 
 export default function useDominantSpeaker() {
   const { room } = useVideoContext();

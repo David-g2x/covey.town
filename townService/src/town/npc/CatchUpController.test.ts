@@ -40,13 +40,7 @@ describe('CatchUpController', () => {
     return town.addConversationArea({ id: areaID, topic, occupants: [], type: 'ConversationArea' });
   }
 
-  beforeAll(() => {
-    // Set the twilio tokens to dummy values so that the unit tests can run
-    process.env.TWILIO_API_AUTH_TOKEN = 'testing';
-    process.env.TWILIO_ACCOUNT_SID = 'ACtesting';
-    process.env.TWILIO_API_KEY_SID = 'testing';
-    process.env.TWILIO_API_KEY_SECRET = 'testing';
-  });
+  beforeAll(() => {});
 
   beforeEach(async () => {
     clock = TOPIC_SET_AT;

@@ -4,20 +4,14 @@ import AudioTrack from '../AudioTrack/AudioTrack';
 import VideoTrack from '../VideoTrack/VideoTrack';
 
 import { IVideoTrack } from '../../types';
-import {
-  AudioTrack as IAudioTrack,
-  LocalTrackPublication,
-  Participant,
-  RemoteTrackPublication,
-  Track,
-} from 'twilio-video';
+import { AudioTrack as IAudioTrack, LocalTrackPublication, Participant, RemoteTrackPublication, TrackPriority } from '../../../videoTypes';
 
 interface PublicationProps {
   publication: LocalTrackPublication | RemoteTrackPublication;
   participant: Participant;
   isLocalParticipant?: boolean;
   videoOnly?: boolean;
-  videoPriority?: Track.Priority | null;
+  videoPriority?: TrackPriority | null;
 }
 
 export default function Publication({ publication, isLocalParticipant, videoOnly, videoPriority }: PublicationProps) {

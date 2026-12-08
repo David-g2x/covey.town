@@ -22,11 +22,10 @@ jobs:
         with:
           node-version: '16'
       - name: Build and test backend service
-        env: # Pass the Twilio secrets into environmental variables for the backend tests to use
-          TWILIO_ACCOUNT_SID: ${{ secrets.TWILIO_ACCOUNT_SID }}
-          TWILIO_API_AUTH_TOKEN: ${{ secrets.TWILIO_API_AUTH_TOKEN }}
-          TWILIO_API_KEY_SECRET: ${{ secrets.TWILIO_API_KEY_SECRET }}
-          TWILIO_API_KEY_SID: ${{ secrets.TWILIO_API_KEY_SID }}
+        # No video credentials are passed in, and none are needed: AgoraVideo signs tokens
+        # offline with agora-token and never calls out, so with AGORA_APP_ID unset it just
+        # returns 'missing' -- the path AgoraVideo.test.ts asserts on. The suites that care
+        # about token contents stub AgoraVideo outright.
         # agora:esm-check runs before prestart: it needs no credentials, no network and no
         # generated code, and it catches a class of bug jest structurally cannot. jest
         # transpiles to CommonJS, so a named import of the CommonJS agora-token package

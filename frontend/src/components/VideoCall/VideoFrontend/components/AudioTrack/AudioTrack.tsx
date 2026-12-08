@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { AudioTrack as IAudioTrack } from 'twilio-video';
+import { AudioTrack as IAudioTrack } from '../../../videoTypes';
 import { useAppState } from '../../state';
 
 interface AudioTrackProps {
@@ -18,8 +18,8 @@ export default function AudioTrack({ track }: AudioTrackProps) {
       track.detach().forEach(el => {
         el.remove();
 
-        // This addresses a Chrome issue where the number of WebMediaPlayers is limited.
-        // See: https://github.com/twilio/twilio-video.js/issues/1528
+        // Chrome caps the number of live WebMediaPlayers per tab; clearing srcObject is what
+        // actually releases one, so without this a long session eventually fails to play audio.
         el.srcObject = null;
       });
   }, [track]);

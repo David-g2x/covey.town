@@ -1,10 +1,11 @@
 import { useState, useEffect } from 'react';
-import { LocalVideoTrack, RemoteVideoTrack } from 'twilio-video';
+import { LocalVideoTrack, RemoteVideoTrack } from '../../../videoTypes';
 
 type TrackType = RemoteVideoTrack | LocalVideoTrack | undefined | null;
 
-// The 'switchedOff' event is emitted when there is not enough bandwidth to support
-// a track. See: https://www.twilio.com/docs/video/tutorials/using-bandwidth-profile-api#understanding-track-switch-offs
+// The 'switchedOff' event is emitted when there is not enough bandwidth to support a track, and
+// 'switchedOn' when it comes back. `AdaptedTrack.markSwitchedOff` raises both, driven by Agora's
+// report that the remote side stopped or resumed sending.
 
 export default function useIsTrackSwitchedOff(track: TrackType) {
   const [isSwitchedOff, setIsSwitchedOff] = useState(track && track.isSwitchedOff);

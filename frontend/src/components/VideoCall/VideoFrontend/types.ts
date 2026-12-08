@@ -1,12 +1,4 @@
-import { LocalVideoTrack, RemoteVideoTrack, TwilioError } from 'twilio-video';
-
-declare module 'twilio-video' {
-  // These help to create union types between Local and Remote VideoTracks
-  interface LocalVideoTrack {
-    isSwitchedOff: undefined;
-    setPriority: undefined;
-  }
-}
+import { LocalVideoTrack, RemoteVideoTrack, VideoError } from '../videoTypes';
 
 declare global {
   // interface Window {
@@ -23,7 +15,7 @@ declare global {
     setSinkId?(sinkId: string): Promise<undefined>;
   }
 
-  // Helps create a union type with TwilioError
+  // Helps create a union type with VideoError
   interface Error {
     code: undefined;
   }
@@ -31,7 +23,7 @@ declare global {
 
 export type Callback = (...args: any[]) => void;
 
-export type ErrorCallback = (error: TwilioError | Error) => void;
+export type ErrorCallback = (error: VideoError | Error) => void;
 
 export type IVideoTrack = LocalVideoTrack | RemoteVideoTrack;
 

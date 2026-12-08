@@ -1,4 +1,4 @@
-import { LocalAudioTrack, LocalVideoTrack } from 'twilio-video';
+import { LocalAudioTrack, LocalVideoTrack } from '../../../../videoTypes';
 import { useEffect } from 'react';
 
 /*

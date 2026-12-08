@@ -485,6 +485,57 @@ describe('TownController', () => {
       expect(isWithinNpcChatRange({ x: 0, y: 0 }, { x: 0, y: 97 })).toBe(false);
     });
   });
+  describe('renewVideoToken', () => {
+    // Agora rechecks the token for the whole session and disconnects a client whose token
+    // expires. The adapter answers Agora's warning by calling
+    // this, so without it video dies after an hour -- and because a room disconnect is routed to
+    // disconnect() in App.tsx, the player would be thrown out of the town with it.
+    function respondWith(token: string) {
+      const listener = mockSocket.on.mock.calls.find(
+        eachCall => eachCall[0] === 'videoTokenRenewed',
+      );
+      expect(listener).toBeDefined();
+      (listener?.[1] as unknown as (renewed: string) => void)(token);
+    }
+
+    it('asks the townsService for a token, naming neither the town nor the player', async () => {
+      const pending = testController.renewVideoToken();
+      // No payload: the server reads the town and the player from the socket, so this cannot be
+      // used to obtain anybody else's token.
+      expect(mockSocket.emit).toBeCalledWith('videoTokenRequested');
+      respondWith('the-renewed-token');
+
+      await expect(pending).resolves.toEqual('the-renewed-token');
+    });
+
+    it('stores the new token, so a later read does not serve the expired one', async () => {
+      const pending = testController.renewVideoToken();
+      respondWith('the-renewed-token');
+      await pending;
+
+      expect(testController.providerVideoToken).toEqual('the-renewed-token');
+    });
+
+    it('stops listening once answered, so one renewal does not resolve the next', async () => {
+      const pending = testController.renewVideoToken();
+      respondWith('the-renewed-token');
+      await pending;
+
+      expect(mockSocket.off).toBeCalledWith('videoTokenRenewed', expect.any(Function));
+    });
+
+    it('rejects rather than hanging when the townsService never answers', async () => {
+      jest.useFakeTimers();
+      try {
+        const pending = testController.renewVideoToken();
+        const asserted = expect(pending).rejects.toThrowError();
+        jest.advanceTimersByTime(60000);
+        await asserted;
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+  });
   describe('With an unsuccesful connection', () => {
     it('Throws an error', async () => {
       mockSocket.on.mockImplementation((eventName, eventListener) => {

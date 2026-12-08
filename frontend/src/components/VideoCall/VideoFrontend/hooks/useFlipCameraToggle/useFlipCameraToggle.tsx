@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DEFAULT_VIDEO_CONSTRAINTS } from '../../constants';
-import { LocalVideoTrack } from 'twilio-video';
+import { LocalVideoTrack } from '../../../videoTypes';
 import useDevices from '../useDevices/useDevices';
 import useMediaStreamTrack from '../useMediaStreamTrack/useMediaStreamTrack';
 import useVideoContext from '../useVideoContext/useVideoContext';

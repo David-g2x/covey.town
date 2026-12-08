@@ -1,4 +1,4 @@
-import { LocalAudioTrack } from 'twilio-video';
+import { LocalAudioTrack } from '../../../videoTypes';
 import { useCallback } from 'react';
 import useIsTrackEnabled from '../useIsTrackEnabled/useIsTrackEnabled';
 import useVideoContext from '../useVideoContext/useVideoContext';

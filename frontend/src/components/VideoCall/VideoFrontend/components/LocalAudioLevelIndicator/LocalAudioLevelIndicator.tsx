@@ -1,5 +1,5 @@
 import React from 'react';
-import { LocalAudioTrack } from 'twilio-video';
+import { LocalAudioTrack } from '../../../videoTypes';
 import useVideoContext from '../../hooks/useVideoContext/useVideoContext';
 import AudioLevelIndicator from '../AudioLevelIndicator/AudioLevelIndicator';
 

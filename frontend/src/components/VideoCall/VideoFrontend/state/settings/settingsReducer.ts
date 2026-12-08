@@ -1,9 +1,9 @@
-import { Track, VideoBandwidthProfileOptions } from 'twilio-video';
+import { BandwidthProfileMode, TrackPriority, TrackSwitchOffMode } from '../../../videoTypes';
 
 export interface Settings {
-  trackSwitchOffMode: VideoBandwidthProfileOptions['trackSwitchOffMode'];
-  dominantSpeakerPriority?: Track.Priority;
-  bandwidthProfileMode: VideoBandwidthProfileOptions['mode'];
+  trackSwitchOffMode: TrackSwitchOffMode | undefined;
+  dominantSpeakerPriority?: TrackPriority;
+  bandwidthProfileMode: BandwidthProfileMode;
   maxAudioBitrate: string;
   contentPreferencesMode?: 'auto' | 'manual';
   clientTrackSwitchOffControl?: 'auto' | 'manual';

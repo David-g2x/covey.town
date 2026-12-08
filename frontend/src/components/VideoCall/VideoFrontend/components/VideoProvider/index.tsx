@@ -1,10 +1,10 @@
-import React, { createContext, ReactNode, useCallback, useState } from 'react';
-import { CreateLocalTrackOptions, ConnectOptions, LocalAudioTrack, LocalVideoTrack, Room } from 'twilio-video';
+import React, { createContext, ReactNode, useCallback } from 'react';
+import { CreateLocalTrackOptions, LocalAudioTrack, LocalVideoTrack, Room } from '../../../videoTypes';
 import { Callback, ErrorCallback } from '../../types';
+import { AgoraJoinParams } from '../../../Agora/agoraAdapter';
 import { SelectedParticipantProvider } from './useSelectedParticipant/useSelectedParticipant';
 
 import AttachVisibilityHandler from './AttachVisibilityHandler/AttachVisibilityHandler';
-import useBackgroundSettings, { BackgroundSettings } from './useBackgroundSettings/useBackgroundSettings';
 import useHandleRoomDisconnection from './useHandleRoomDisconnection/useHandleRoomDisconnection';
 import useHandleTrackPublicationFailed from './useHandleTrackPublicationFailed/useHandleTrackPublicationFailed';
 import useLocalTracks from './useLocalTracks/useLocalTracks';
@@ -23,7 +23,9 @@ export interface IVideoContext {
   room: Room | null;
   localTracks: (LocalAudioTrack | LocalVideoTrack)[];
   isConnecting: boolean;
-  connect: (token: string) => Promise<void>;
+  // Agora needs the App ID, channel and uid as well as the token. All three come from the
+  // server on `initialize`, so a browser cannot be pointed at the wrong Agora project.
+  connect: (token: string, join: AgoraJoinParams) => Promise<void>;
   onError: ErrorCallback;
   onDisconnect: Callback;
   getLocalVideoTrack: (newOptions?: CreateLocalTrackOptions) => Promise<LocalVideoTrack>;
@@ -33,22 +35,17 @@ export interface IVideoContext {
   isSharingScreen: boolean;
   toggleScreenShare: () => void;
   getAudioAndVideoTracks: () => Promise<void>;
-  isBackgroundSelectionOpen: boolean;
-  setIsBackgroundSelectionOpen: (value: boolean) => void;
-  backgroundSettings: BackgroundSettings;
-  setBackgroundSettings: (settings: BackgroundSettings) => void;
 }
 
 export const VideoContext = createContext<IVideoContext>(null!);
 
 interface VideoProviderProps {
-  options?: ConnectOptions;
   onError: ErrorCallback;
   onDisconnect?: Callback;
   children: ReactNode;
 }
 
-export function VideoProvider({ options, children, onError = () => {}, onDisconnect=()=>{} }: VideoProviderProps) {
+export function VideoProvider({ children, onError = () => {}, onDisconnect=()=>{} }: VideoProviderProps) {
   const onErrorCallback: ErrorCallback = useCallback(
     error => {
       console.log(`ERROR: ${error.message}`, error);
@@ -66,7 +63,7 @@ export function VideoProvider({ options, children, onError = () => {}, onDisconn
     removeLocalVideoTrack,
     getAudioAndVideoTracks,
   } = useLocalTracks();
-  const { room, isConnecting, connect } = useRoom(localTracks, onErrorCallback, options);
+  const { room, isConnecting, connect } = useRoom(localTracks, onErrorCallback);
 
   const [isSharingScreen, toggleScreenShare] = useScreenShareToggle(room, onError);
 
@@ -82,12 +79,6 @@ export function VideoProvider({ options, children, onError = () => {}, onDisconn
   );
   useHandleTrackPublicationFailed(room, onError);
   useRestartAudioTrackOnDeviceChange(localTracks);
-
-  const [isBackgroundSelectionOpen, setIsBackgroundSelectionOpen] = useState(false);
-  const videoTrack = localTracks.find(track => !track.name.includes('screen') && track.kind === 'video') as
-    | LocalVideoTrack
-    | undefined;
-  const [backgroundSettings, setBackgroundSettings] = useBackgroundSettings(videoTrack, room);
 
   return (
     <VideoContext.Provider
@@ -105,10 +96,6 @@ export function VideoProvider({ options, children, onError = () => {}, onDisconn
         isSharingScreen,
         toggleScreenShare,
         getAudioAndVideoTracks,
-        isBackgroundSelectionOpen,
-        setIsBackgroundSelectionOpen,
-        backgroundSettings,
-        setBackgroundSettings,
       }}
     >
       <SelectedParticipantProvider room={room}>{children}</SelectedParticipantProvider>

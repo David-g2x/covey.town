@@ -1,4 +1,4 @@
-import { LocalVideoTrack } from 'twilio-video';
+import { LocalVideoTrack } from '../../../videoTypes';
 import { useCallback, useState } from 'react';
 import useVideoContext from '../useVideoContext/useVideoContext';
 
@@ -14,7 +14,8 @@ export default function useLocalVideoToggle() {
     if (!isPublishing) {
       if (videoTrack) {
         const localTrackPublication = localParticipant?.unpublishTrack(videoTrack);
-        // TODO: remove when SDK implements this event. See: https://issues.corp.twilio.com/browse/JSDK-2592
+        // Raised by hand: unpublishing locally does not emit 'trackUnpublished' on the local
+        // participant, and `usePublications` needs it to drop the tile.
         localParticipant?.emit('trackUnpublished', localTrackPublication);
         removeLocalVideoTrack();
       } else {

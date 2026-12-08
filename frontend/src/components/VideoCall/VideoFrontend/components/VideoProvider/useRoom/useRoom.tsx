@@ -1,32 +1,39 @@
 import { Callback } from '../../../types';
 import { isMobile } from '../../../utils';
-import Video, { ConnectOptions, LocalTrack, Room } from 'twilio-video';
-import { VideoRoomMonitor } from '@twilio/video-room-monitor';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { LocalTrack, Room } from '../../../../videoTypes';
+import { useCallback, useState } from 'react';
+import Video, { AgoraJoinParams } from '../../../../Agora/agoraAdapter';
 
-if (typeof window !== 'undefined') {
-  // @ts-ignore
-  window.TwilioVideo = Video;
-}
-
-export default function useRoom(localTracks: LocalTrack[], onError: Callback, options?: ConnectOptions) {
+/*
+ * `connect` comes from `Agora/agoraAdapter`, which returns a `Room` as `../../../../videoTypes`
+ * defines it, so everything downstream of this hook -- Room, MenuBar, ParticipantList, VideoTrack,
+ * the device dialogs -- consumes it unchanged.
+ *
+ * Two things that the previous provider supported are deliberately absent: the `connectionOptions`
+ * object App.tsx used to pass (bandwidth profiles, dominant-speaker and network-quality config),
+ * because Agora configures the equivalents on the client rather than per connect call; and the
+ * video-room-monitor debug panel, which only understood the old SDK's own Room object.
+ *
+ * `connect` takes the App ID, channel and uid alongside the token: Agora needs the App ID to reach
+ * the right project and the channel to join. All three come from the server on `initialize`, which
+ * means a browser cannot be pointed at a different Agora project than the one that signed its
+ * token.
+ */
+export default function useRoom(localTracks: LocalTrack[], onError: Callback) {
   const [room, setRoom] = useState<Room | null>(null);
   const [isConnecting, setIsConnecting] = useState(false);
-  const optionsRef = useRef(options);
-
-  useEffect(() => {
-    // This allows the connect function to always access the most recent version of the options object. This allows us to
-    // reliably use the connect function at any time.
-    optionsRef.current = options;
-  }, [options]);
 
   const connect = useCallback(
-    token => {
+    (token: string, join: AgoraJoinParams) => {
       setIsConnecting(true);
-      return Video.connect(token, { ...optionsRef.current, tracks: localTracks }).then(
+      return Video.connect(token, {
+        // Spread rather than copied field by field: this used to list appId/channel/uid, which
+        // meant a new join param typechecked everywhere and then silently never arrived.
+        ...join,
+        tracks: localTracks,
+      }).then(
         newRoom => {
           setRoom(newRoom);
-          VideoRoomMonitor.registerVideoRoom(newRoom);
           const disconnect = () => newRoom.disconnect();
 
           // This app can add up to 13 'participantDisconnected' listeners to the room object, which can trigger
@@ -42,9 +49,6 @@ export default function useRoom(localTracks: LocalTrack[], onError: Callback, op
               window.removeEventListener('pagehide', disconnect);
             }
           });
-
-          // @ts-ignore
-          window.twilioRoom = newRoom;
 
           newRoom.localParticipant.videoTracks.forEach(publication =>
             // All video tracks are published with 'low' priority because the video track

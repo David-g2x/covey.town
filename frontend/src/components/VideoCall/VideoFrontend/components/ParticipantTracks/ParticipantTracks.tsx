@@ -1,5 +1,5 @@
 import React from 'react';
-import { Participant, Track } from 'twilio-video';
+import { Participant, TrackPriority } from '../../../videoTypes';
 import Publication from '../Publication/Publication';
 import usePublications from '../../hooks/usePublications/usePublications';
 
@@ -7,13 +7,13 @@ interface ParticipantTracksProps {
   participant: Participant;
   videoOnly?: boolean;
   enableScreenShare?: boolean;
-  videoPriority?: Track.Priority | null;
+  videoPriority?: TrackPriority | null;
   isLocalParticipant?: boolean;
 }
 
 /*
- *  The object model for the Room object (found here: https://www.twilio.com/docs/video/migrating-1x-2x#object-model) shows
- *  that Participant objects have TrackPublications, and TrackPublication objects have Tracks.
+ *  The object model (see `components/VideoCall/videoTypes.ts`) is that a Room has Participants,
+ *  Participant objects have TrackPublications, and TrackPublication objects have Tracks.
  *
  *  The React components in this application follow the same pattern. This ParticipantTracks component renders Publications,
  *  and the Publication component renders Tracks.

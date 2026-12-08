@@ -1,13 +1,13 @@
 import React, { createContext, useContext, useReducer, useState } from 'react';
 import { RecordingRules, RoomType } from '../types';
-import { TwilioError } from 'twilio-video';
+import { VideoError } from '../../videoTypes';
 import { settingsReducer, initialSettings, Settings, SettingsAction } from './settings/settingsReducer';
 import useActiveSinkId from './useActiveSinkId/useActiveSinkId';
 import usePasscodeAuth from './usePasscodeAuth/usePasscodeAuth';
 
 export interface StateContextType {
-  error: TwilioError | Error | null;
-  setError(error: TwilioError | Error | null): void;
+  error: VideoError | Error | null;
+  setError(error: VideoError | Error | null): void;
   getToken(name: string, room: string, passcode?: string): Promise<{ room_type: RoomType; token: string }>;
   user?: { displayName: undefined; photoURL: undefined; passcode?: string };
   signIn?(passcode?: string): Promise<void>;
@@ -34,7 +34,7 @@ export const StateContext = createContext<StateContextType>(null!);
   is ok to call hooks inside if() statements.
 */
 export default function AppStateProvider(props: React.PropsWithChildren<{}>) {
-  const [error, setError] = useState<TwilioError | null>(null);
+  const [error, setError] = useState<VideoError | null>(null);
   const [isFetching, setIsFetching] = useState(false);
   const [activeSinkId, setActiveSinkId] = useActiveSinkId();
   const [settings, dispatchSetting] = useReducer(settingsReducer, initialSettings);
@@ -64,7 +64,7 @@ export default function AppStateProvider(props: React.PropsWithChildren<{}>) {
           body: JSON.stringify({
             user_identity,
             room_name,
-            create_conversation: process.env.REACT_APP_DISABLE_TWILIO_CONVERSATIONS !== 'true',
+            create_conversation: true,
           }),
         }).then(res => res.json());
       },

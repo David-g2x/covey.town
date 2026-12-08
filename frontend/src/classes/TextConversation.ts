@@ -3,9 +3,10 @@ import { ChatMessage, InteractableID } from '../types/CoveyTownSocket';
 import TownController from './TownController';
 
 /**
- * A basic representation of a text conversation, bridged over a socket.io client
- * The interface to this class was designed to closely resemble the Twilio Conversations API,
- * to make it easier to use as a drop-in replacement.
+ * A basic representation of a text conversation, bridged over a socket.io client.
+ *
+ * The interface deliberately mirrors the conversations API the chat UI was originally written
+ * against, so `ChatWindow` and `ChatInput` consume it as a drop-in replacement.
  */
 export default class TextConversation {
   private _coveyTownController: TownController;

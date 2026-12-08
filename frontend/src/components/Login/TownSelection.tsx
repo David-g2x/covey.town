@@ -34,6 +34,13 @@ import { defaultNpcConfig } from '../Town/npc/npcDisplay';
 import NpcPersonaForm from './NpcPersonaForm';
 
 /**
+ * What the townsService sends in place of a token when the video provider has no credentials. It
+ * logs and returns this rather than throwing, so that the e2e suite and CI can run without any.
+ * See `MISSING_TOKEN_NAME` in townService's AgoraVideo.ts.
+ */
+const MISSING_VIDEO_TOKEN = 'missing';
+
+/**
  * Converts the form's guide config to the generated client's request type. The client models the
  * IDs as string enums with the same values as the shared string unions, so this is a re-typing.
  */
@@ -125,7 +132,30 @@ export default function TownSelection(): JSX.Element {
         await newController.connect();
         const videoToken = newController.providerVideoToken;
         assert(videoToken);
-        await videoConnect(videoToken);
+        // Agora joins a channel, so it needs the App ID and channel as well as the token. The
+        // channel is the town ID and the uid is this player's ID, which is what makes a video
+        // participant's identity match a town player's `id` (see ParticipantList).
+        const videoAppId = newController.providerVideoAppId;
+        // Video is skipped rather than asserted, because missing credentials must not stop
+        // anyone joining a town -- and the ordinary case is exactly that: anyone running locally
+        // without Agora keys gets no App ID. Asserting here would throw into the catch below, so
+        // the player would get "Unable to connect to Towns Service" and setTownController would
+        // never run -- and since connect() has already put them in the town on the server, every
+        // attempt would leave an orphaned socket behind.
+        if (videoAppId && videoToken !== MISSING_VIDEO_TOKEN) {
+          await videoConnect(videoToken, {
+            appId: videoAppId,
+            channel: newController.townID,
+            uid: newController.userID,
+            // Agora checks the token for the whole session and disconnects a client whose
+            // token expires, so a renewal path is what keeps video alive past the token's hour.
+            renewToken: () => newController.renewVideoToken(),
+          });
+        } else {
+          console.warn(
+            'The townsService reported no video provider App ID, or no token: joining without video',
+          );
+        }
         setIsJoining(false);
         if (loadingToast) {
           toast.close(loadingToast);

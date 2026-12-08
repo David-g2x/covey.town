@@ -1,4 +1,4 @@
-import { Room } from 'twilio-video';
+import { Room } from '../../../../videoTypes';
 import { useEffect } from 'react';
 
 import { Callback } from '../../../types';

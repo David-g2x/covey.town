@@ -8,7 +8,7 @@ This document provides a comprehensive architectural breakdown and execution tra
 
 Covey.Town is structured around a two-phase connection lifecycle:
 1. **Pre-Join / Landing Phase (REST & Device Setup)**: The user configures their media devices and selects or creates a town. All town operations during this stage communicate over HTTP REST with the backend `townService`.
-2. **In-Town Phase (WebSocket & Real-Time Sync)**: Once a town is selected or created, the user establishes a persistent Socket.IO connection and a Twilio video session managed by a frontend [`TownController`](../frontend/src/classes/TownController.ts#L127).
+2. **In-Town Phase (WebSocket & Real-Time Sync)**: Once a town is selected or created, the user establishes a persistent Socket.IO connection and an Agora video session managed by a frontend [`TownController`](../frontend/src/classes/TownController.ts#L127).
 
 The **Town Creation Form** is the entry gateway that transitions a user from the pre-join phase into the active in-town phase by creating a new town instance on the backend and automatically joining it.
 
@@ -85,7 +85,7 @@ const [isJoining, setIsJoining] = useState<boolean>(false);
      - `townsService`: An instance of `TownsService` (generated Axios REST client).
      - `setTownController`: The root state setter `(controller: TownController | null) => void` declared in [`App.tsx`](../frontend/src/App.tsx#L24).
 2. **`useVideoContext()`**:
-   - Provides `connect: videoConnect` from the Twilio video wrapper to initialize video/audio tracks with a video room token.
+   - Provides `connect: videoConnect` from the Agora adapter to initialize video/audio tracks with a video room token.
 3. **`useToast()`**:
    - Chakra UI hook that creates dismissible or persistent toasts.
 
@@ -106,7 +106,7 @@ sequenceDiagram
     participant Backend as townsService (Express/TSOA)
     participant TC as TownController (Frontend Class)
     participant Socket as CoveyTownSocket (Socket.IO)
-    participant Video as Twilio Video Provider
+    participant Video as Agora Video Provider
     participant App as App.tsx
 
     User->>Form: Enters username & town name, clicks "Create"

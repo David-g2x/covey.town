@@ -10,16 +10,16 @@ import IVideoClient from './IVideoClient';
 
 dotenv.config();
 
-/** 1 hour, matching the Twilio client this replaces: clients refresh after an hour of video */
+/** 1 hour: a client renews its token over the socket before this runs out. */
 const MAX_ALLOWED_SESSION_DURATION = 3600;
 
 const MISSING_TOKEN_NAME = 'missing';
 
 /**
- * Issues Agora RTC tokens, replacing `TwilioVideo` (Task: Twilio to Agora migration).
+ * Issues Agora RTC tokens: the only `IVideoClient` implementation.
  *
- * The channel is the town ID and the token is minted per player, exactly as it was for Twilio,
- * and identity is preserved too. Agora accepts a string user account as well as an integer UID
+ * The channel is the town ID and the token is minted per player, carrying that player's identity.
+ * Agora accepts a string user account as well as an integer UID
  * (`UID = number | string` in the web SDK, ASCII, up to 255 characters), so the token is built
  * against the Covey.Town `playerID` itself. The browser joins with that same ID and Agora hands
  * it back unchanged, which means the frontend can keep comparing a participant's identity to a

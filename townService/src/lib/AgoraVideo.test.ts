@@ -3,7 +3,7 @@ import { nanoid } from 'nanoid';
 import AgoraVideo from './AgoraVideo';
 
 /**
- * Tests for the Agora video client that replaces Twilio.
+ * Tests for the Agora video client, the only video client.
  *
  * These assert what the server controls: that a token is minted at all, that it is the shape
  * Agora's SDK emits, and above all that it is bound to the right channel and the right user
@@ -102,8 +102,8 @@ describe('AgoraVideo', () => {
     it('Builds the token against the player ID itself, so the browser keeps its own identity', async () => {
       // Agora accepts a string user account as well as an integer UID, so the Covey.Town player
       // ID is used as-is and Agora hands it back to every other client unchanged. That is what
-      // lets the frontend go on comparing a participant's identity to a player ID, exactly as it
-      // did under Twilio, with no mapping table on either side. Minting with buildTokenWithUid
+      // lets the frontend compare a participant's identity to a player ID directly, with no
+      // mapping table on either side. Minting with buildTokenWithUid
       // instead would compile, issue a perfectly valid token, and silently break that match.
       const byAccount = jest.spyOn(agoraToken.RtcTokenBuilder, 'buildTokenWithUserAccount');
       const byUid = jest.spyOn(agoraToken.RtcTokenBuilder, 'buildTokenWithUid');

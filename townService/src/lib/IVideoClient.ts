@@ -20,8 +20,8 @@ export default interface IVideoClient {
    * configuring it separately in the frontend keeps one source of truth: a frontend pointed at a
    * different Agora project than the one that signed the token fails in a way that is tedious to
    * diagnose, and this makes that impossible. The App ID is public — it ships to every browser —
-   * so this is not a secret; the App Certificate never leaves the server. Twilio needs no such
-   * value and leaves this undefined.
+   * so this is not a secret; the App Certificate never leaves the server. Optional because a
+   * provider that encodes everything in the token needs no such value and leaves it undefined.
    */
   publicAppId?(): string | undefined;
 }

@@ -559,6 +559,14 @@ export interface ServerToClientEvents {
    * matters when a late rejection arrives after the player has reopened the window.
    */
   npcChatClosed: (npcID: NpcID) => void;
+  /**
+   * A freshly minted video token for this one player, in answer to their `videoTokenRequested`.
+   *
+   * Agora checks the token for the whole session, not only at join: it fires
+   * `token-privilege-will-expire` 30 seconds out and then disconnects the client if nothing calls
+   * `renewToken`, which is what keeps a call alive past the token's one-hour lifetime.
+   */
+  videoTokenRenewed: (token: string) => void;
 }
 
 export interface ClientToServerEvents {
@@ -573,4 +581,11 @@ export interface ClientToServerEvents {
   npcChatStarted: (npcID: NpcID) => void;
   /** The player closed their NPC chat window, releasing the NPC if nobody else is chatting */
   npcChatEnded: (npcID: NpcID) => void;
+  /**
+   * This player's video token is about to expire and they want another one.
+   *
+   * Carries no payload on purpose: the town and the player are both fixed by the socket this
+   * arrives on, so a client cannot ask for a token bound to anyone else.
+   */
+  videoTokenRequested: () => void;
 }

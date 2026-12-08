@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { LocalTrackPublication, Participant, RemoteTrackPublication } from 'twilio-video';
+import { LocalTrackPublication, Participant, RemoteTrackPublication } from '../../../videoTypes';
 
 type TrackPublication = LocalTrackPublication | RemoteTrackPublication;
 

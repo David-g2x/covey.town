@@ -1,12 +1,9 @@
 import React from 'react';
-import clsx from 'clsx';
 import { makeStyles, Theme } from '@material-ui/core';
 import ChatWindow from '../ChatWindow/ChatWindow';
 import ParticipantList from '../ParticipantList/ParticipantList';
 import MainParticipant from '../MainParticipant/MainParticipant';
-import BackgroundSelectionDialog from '../BackgroundSelectionDialog/BackgroundSelectionDialog';
 import useChatContext from '../../hooks/useChatContext/useChatContext';
-import useVideoContext from '../../hooks/useVideoContext/useVideoContext';
 
 const useStyles = makeStyles((theme: Theme) => {
   const totalMobileSidebarHeight = `${theme.sidebarMobileHeight +
@@ -24,7 +21,6 @@ const useStyles = makeStyles((theme: Theme) => {
   //       gridTemplateRows: `calc(100% - ${totalMobileSidebarHeight}) ${totalMobileSidebarHeight}`,
   //     },
   //   },
-  //   rightDrawerOpen: { gridTemplateColumns: `1fr ${theme.sidebarWidth}px ${theme.rightDrawerWidth}px` },
   // };
     return {container: (props) => ({
       
@@ -39,21 +35,14 @@ const useStyles = makeStyles((theme: Theme) => {
       gridTemplateRows: `calc(100% - ${totalMobileSidebarHeight}) ${totalMobileSidebarHeight}`,
       overflow: 'auto',
     },
-  }), rightDrawerOpen: { gridTemplateColumns: `1fr ${theme.sidebarWidth}px ${theme.rightDrawerWidth}px` },}
+  })}
 });
 
 export default function Room() {
   const classes = useStyles();
-  const { isBackgroundSelectionOpen } = useVideoContext();
-  return (
-    <div
-      className={clsx(classes.container, {
-        [classes.rightDrawerOpen]: isBackgroundSelectionOpen,
-      })}
-    >
-      {/* <MainParticipant /> */}
-      <ParticipantList />
-       <BackgroundSelectionDialog />
-    </div>
-  );
+  // The `rightDrawerOpen` variant and the <BackgroundSelectionDialog /> that used it are gone with
+  // the virtual-background feature. `isBackgroundSelectionOpen` was always false -- nothing could
+  // set it, because the menu item that did is commented out upstream -- so the widened grid never
+  // applied and this renders exactly as it did.
+  return <div className={classes.container}>{<ParticipantList />}</div>;
 }
