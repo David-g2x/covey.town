@@ -339,14 +339,14 @@ export default class Town {
     this.initializeNpcPatrol();
     let lastUpdateMs = performance.now();
 
-    // Check movement every 100 milliseconds.
+    // Check movement every 50 milliseconds.
     this._npcPatrolTimer = setInterval(() => {
       const nowMs = performance.now();
       const elapsedMs = nowMs - lastUpdateMs;
       lastUpdateMs = nowMs;
 
       this.advanceNpcPatrol(elapsedMs);
-    }, 100);
+    }, 50);
     // A patrol must not keep an otherwise idle server process alive.
     this._npcPatrolTimer.unref();
   }
