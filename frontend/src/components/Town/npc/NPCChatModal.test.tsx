@@ -175,6 +175,56 @@ describe('NPCChatModal', () => {
   });
 
   describe('Opening and closing', () => {
+    it('Skips chat commits for movement-only updates while closed', () => {
+      const onRender = jest.fn();
+      render(
+        <ChakraProvider>
+          <TownControllerContext.Provider value={townController as unknown as TownController}>
+            <React.Profiler id='npc-chat' onRender={onRender}>
+              <NPCChatModal />
+            </React.Profiler>
+          </TownControllerContext.Provider>
+        </ChakraProvider>,
+      );
+      onRender.mockClear();
+
+      const moveNpc = (step: number) =>
+        act(() => {
+          townController.npc = {
+            ...npc,
+            location: { ...npc.location, x: step * 5, moving: true },
+            state: 'patrolling',
+          };
+          townController.emit('npcUpdated', townController.npc);
+        });
+
+      for (let step = 1; step <= 10; step += 1) {
+        moveNpc(step);
+      }
+
+      expect(onRender).not.toHaveBeenCalled();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(townController.listNpcConversations).not.toHaveBeenCalled();
+    });
+
+    it('Keeps chat metadata current while closed and handles NPC removal', async () => {
+      renderModal();
+      act(() => {
+        townController.npc = { ...npc, name: 'Updated Guide' };
+        townController.emit('npcUpdated', townController.npc);
+      });
+      openChat();
+      expect(
+        await screen.findByRole('dialog', { name: 'Chat with Updated Guide' }),
+      ).toBeInTheDocument();
+
+      act(() => {
+        townController.npc = undefined;
+        townController.emit('npcUpdated', undefined);
+      });
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
     it('Stays closed until the controller opens the chat', () => {
       renderModal();
       expect(screen.queryByText('Ask anything...')).toBeNull();

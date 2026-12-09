@@ -2,6 +2,46 @@ import { useEffect, useState } from 'react';
 import { NpcModel } from '../types/CoveyTownSocket';
 import useTownController from './useTownController';
 
+type NpcChatInfo = Pick<NpcModel, 'id' | 'name' | 'appearance' | 'personality'>;
+
+function chatInfo(npc: NpcModel | undefined): NpcChatInfo | undefined {
+  if (!npc) return undefined;
+  const { id, name, appearance, personality } = npc;
+  return { id, name, appearance, personality };
+}
+
+/** Updates only when the NPC's identity or chat display data changes. */
+export function useNpcChatInfo(): NpcChatInfo | undefined {
+  const townController = useTownController();
+  const [npc, setNpc] = useState<NpcChatInfo | undefined>(() => chatInfo(townController.npc));
+
+  useEffect(() => {
+    let current = chatInfo(townController.npc);
+    setNpc(current);
+
+    const onNpcUpdated = (next: NpcModel | undefined) => {
+      if (
+        current?.id === next?.id &&
+        current?.name === next?.name &&
+        current?.appearance === next?.appearance &&
+        current?.personality === next?.personality
+      ) {
+        return;
+      }
+      current = chatInfo(next);
+      setNpc(current);
+    };
+
+    townController.addListener('npcUpdated', onNpcUpdated);
+
+    return () => {
+      townController.removeListener('npcUpdated', onNpcUpdated);
+    };
+  }, [townController]);
+
+  return npc;
+}
+
 /** The town's NPC, kept up to date with npcUpdated; undefined if the town has none */
 export function useNpc(): NpcModel | undefined {
   const townController = useTownController();

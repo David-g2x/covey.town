@@ -12,7 +12,7 @@ import {
 } from '@chakra-ui/react';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { MAX_MESSAGE_LENGTH, NpcChatOptions } from '../../../classes/NpcChatClient';
-import { useNpc, useNpcChatOpen } from '../../../hooks/useNpc';
+import { useNpcChatInfo, useNpcChatOpen } from '../../../hooks/useNpc';
 import useTownController from '../../../hooks/useTownController';
 import { CatchUpBullet, NpcModel, RecommendationRequest } from '../../../types/CoveyTownSocket';
 import CatchUpView from './CatchUpView';
@@ -154,7 +154,7 @@ export default function NPCChatModal({
   rightOffsetPx = NPC_CHAT_PANEL_MARGIN_PX,
 }: NPCChatModalProps): JSX.Element {
   const townController = useTownController();
-  const npc = useNpc();
+  const npc = useNpcChatInfo();
   const isOpen = useNpcChatOpen() && npc !== undefined;
   const {
     messages,
